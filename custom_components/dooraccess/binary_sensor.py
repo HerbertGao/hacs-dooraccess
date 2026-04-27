@@ -66,7 +66,12 @@ class _BaseSensor(BinarySensorEntity):
 
 
 class DooraccessRingSensor(_BaseSensor):
-    _attr_device_class = BinarySensorDeviceClass.OCCUPANCY
+    # v0.3.0 add-video-forward §16.2：OCCUPANCY → DOORBELL，让 HA homekit
+    # integration 自动识别为 HomeKit Doorbell（与 camera entity DOORBELL 配合）。
+    # 旧 HA core 无 DOORBELL 枚举时静默 fallback 到 OCCUPANCY。
+    _attr_device_class = getattr(
+        BinarySensorDeviceClass, "DOORBELL", BinarySensorDeviceClass.OCCUPANCY,
+    )
     _attr_icon = "mdi:bell-ring"
 
     def __init__(self, entry_id: str) -> None:
