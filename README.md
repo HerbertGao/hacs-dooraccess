@@ -179,6 +179,80 @@ automation:
 init.d env）；仍不够 → 关 forward 或换 hAP ax lite (256MB)。详见
 `dooraccess-go/CHANGELOG.md` v0.3.0。
 
+### ⚠️ 持续推流防护（v0.3.2 重要）
+
+外机端**没有协议级 idle 超时**——它不知道有谁在看，daemon 不主动发 req=708 stop 它就持续推 RTP。daemon 的 60s TTL 是「last client disconnect 后倒计时」，但任何
+`POST /video/start` 或 `GET stream.flv/snapshot.jpg` 都会刷新 TTL。
+
+如果上游（HA stream / HomeKit / dashboard 缩略图）不停轮询，daemon 永远不会 stop，外机 ISP pipeline 持续工作 → 长期发热、磨损硬件、耗电。
+
+**短期防护**（在 HA 端配置，不需要改 daemon）：
+
+#### 1. Lovelace card 用 snapshot 模式而非 stream
+
+只有用户主动打开摄像头详情页时才拉 stream；首页缩略图用 snapshot：
+
+```yaml
+type: picture-glance
+camera_image: camera.dooraccess_outdoor_0
+camera_view: auto       # ← 不是 live；只在点开时才启动 stream
+```
+
+> `camera_view: live` 会让 stream component 持续连 daemon 保活；`auto` 只在 user
+> 交互时启动。
+
+#### 2. HomeKit 不启用 HKSV (HomeKit Secure Video)
+
+`configuration.yaml` 里 dooraccess 的 HomeKit accessory 配置：
+
+```yaml
+homekit:
+  - name: DoorAccess Doorbell
+    filter:
+      include_entities:
+        - camera.dooraccess_outdoor_0
+        - binary_sensor.dooraccess_ring
+    entity_config:
+      camera.dooraccess_outdoor_0:
+        # 不要加 support_audio: true / video_codec: copy / linked_motion_sensor:
+        # 这些会触发 HKSV-like 持续 stream。仅作普通 IP camera。
+```
+
+HKSV 启用后 iOS 端会在锁屏 / 后台持续 fetch 把 daemon 钉住——本场景外机推流非
+专业 IP camera，不适合这种用法。
+
+#### 3. 自动化：dashboard 离开 N 秒后主动 stop
+
+如果你想精细化控制可以加自动化（HA → 设置 → 自动化）：
+
+```yaml
+automation:
+  - alias: "Camera idle auto-stop"
+    trigger:
+      - platform: state
+        entity_id: camera.dooraccess_outdoor_0
+        to: 'idle'
+        for:
+          seconds: 30
+    action:
+      - service: rest_command.dooraccess_video_stop
+        # 需要先在 configuration.yaml 定义 rest_command:
+        #   dooraccess_video_stop:
+        #     url: "http://<daemon-ip>:8080/video/stop"
+        #     method: POST
+        #     content_type: "application/json"
+        #     payload: '{"outdoor":"06020000@<外机IP>:18022"}'
+```
+
+⚠️ 不知道外机 SIP URI 的话从 daemon `GET /info` 的
+`outdoor_stations[].sip` 字段抄。
+
+### 中期方案（v0.4 候选）
+
+OpenSpec change `add-rtp-idle-stop`（待提案）：daemon 端加「subscriber-aware
+idle stop」——active stream subscriber 数为 0 后真正进入 cooling-down，TTL 不再
+被 snapshot/start 刷新；这样 HA 端不需要复杂自动化也能避免持续推流。
+
 ## 接入 HomeKit 门铃 / 摄像头 / 门锁
 
 > ⚠️ **v0.3.1 修订**：v0.3.0 README 此处误写 "HomeKit Bridge"。HA 官方文档明确
