@@ -13,7 +13,7 @@
     },
     "error": {
       "cannot_connect": "Cannot reach daemon HTTP /config. Check IP/port and that dooraccess-go is running.",
-      "wrong_brand": "Daemon brand is not 'anjubao' — this integration only supports anjubao.",
+      "wrong_daemon": "Endpoint did not identify as 'dooraccess-go'. Verify IP/port points at a real dooraccess-go daemon (v0.1.6+).",
       "no_user": "Cannot find an owner user to create a long-lived access token for."
     },
     "abort": {

@@ -4,6 +4,29 @@ hacs-dooraccess 版本变更记录。
 
 格式：[Keep a Changelog](https://keepachangelog.com)。
 
+## [0.1.6] - 2026-04-27
+
+`prune-dead-config` change（与 dooraccess-go v0.1.6 同步发布）：跟随 daemon 的
+"删 dead config" 调整 HACS 探活逻辑，并加固 daemon 身份校验防 LLT 误发。
+
+### Changed
+
+- **`config_flow.py` 探活身份校验**：从 `cfg.get("brand") != "anjubao"` 改为
+  `cfg.get("daemon") != "dooraccess-go"`。
+  - daemon v0.1.6 `/config` JSON 不再暴露 yaml 的 `brand` 字段（dead config 删除）
+  - daemon v0.1.6 同步加了 `daemon` 字段（守护进程自报身份的固定常量
+    `"dooraccess-go"`，不是来自用户配置）—— HACS 严格匹配它做强身份校验
+  - 仅查 `sip` 字段是不够的（任何返 200 + `{"sip":"x"}` 的本地 HTTP 服务都能
+    通过，然后被 daemon 握手时发出 HA-LLT；这是 Codex review 发现的安全 P1）
+- **错误消息 key** `wrong_brand` → `wrong_daemon`（语义更准）+ translations 同步更新
+
+### Migration
+
+- HACS 必须**同步升级**到 v0.1.6：daemon 与 HACS 任一单边升级都会让 config_flow 探活失败
+  - 旧 HACS（v0.1.5）+ 新 daemon（v0.1.6）：HACS 找 brand 字段，daemon 没了 → wrong_brand
+  - 新 HACS（v0.1.6）+ 旧 daemon（v0.1.5）：HACS 找 daemon 字段，旧 daemon 没暴露 → wrong_daemon
+- 已配置的集成实例不受影响（探活只在初始添加 / 重新探活时跑，不影响 push / button）
+
 ## [0.1.5] - 2026-04-27
 
 `decouple-automation` change（与 dooraccess-go v0.1.5 同步发布）：daemon 退化为 stateless protocol bridge，HACS 接管 ring→unlock 时序与 ring 缓存。

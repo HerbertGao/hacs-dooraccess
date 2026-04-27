@@ -13,7 +13,7 @@
     },
     "error": {
       "cannot_connect": "无法访问守护进程 /config，请检查 IP / 端口以及 dooraccess-go 是否在运行。",
-      "wrong_brand": "守护进程品牌不是 'anjubao'，本集成仅支持安居宝。",
+      "wrong_daemon": "目标服务的 daemon 标识不是 'dooraccess-go'。请确认 IP/端口指向正确的 dooraccess-go 守护进程（v0.1.6+）。",
       "no_user": "找不到可用于创建长期访问令牌的 HA 用户（owner）。"
     },
     "abort": {
