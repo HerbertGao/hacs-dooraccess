@@ -131,15 +131,29 @@ class DooraccessAutoUnlockSwitch(_BaseSwitch):
             return
         try:
             resp = await self._api.unlock(self._monitor, from_uri)
-            _LOGGER.info("dooraccess auto_unlock: unlock(%s) -> %s", from_uri, resp)
-            # auto_hangup 钩子由 button._maybe_schedule_auto_hangup 处理 button 路径，
-            # auto_unlock 路径同样需要 schedule bye 如果 hangup switch 也开。
-            d = self.hass.data.get(DOMAIN, {}).get(self._entry_id, {})
-            if d.get("auto_hangup_on"):
-                from .button import _maybe_schedule_auto_hangup  # 避免顶层循环 import
-                _maybe_schedule_auto_hangup(self.hass, self._entry_id, self._api, self._monitor, resp)
         except Exception as exc:  # noqa: BLE001
             _LOGGER.error("dooraccess auto_unlock: unlock failed: %s", exc)
+            return
+        # v0.3.1 review v4 fix：daemon HTTP 200 + 非零 result 是业务级失败
+        # （silent FIN / 外机离线 / state machine 拒绝 / 协议错 / wire 超时 等），
+        # 之前直接 _LOGGER.info 当成功记录让用户无视 — 现 ERROR 级别 surface
+        # 失败给 HA logs，且不调度 auto_hangup（避免在未开门的 session 上挂断）。
+        # 这是 fire-and-forget callback 不能 raise（会 crash dispatcher
+        # signal handler）—— 所以用 ERROR log 替代 lock.py 的 HomeAssistantError。
+        from .button import _check_unlock_response, _maybe_schedule_auto_hangup  # 避免顶层循环 import
+        ok, diag = _check_unlock_response(resp)
+        if not ok:
+            _LOGGER.error(
+                "dooraccess auto_unlock: daemon refused unlock(%s): %s",
+                from_uri, diag,
+            )
+            return
+        _LOGGER.info("dooraccess auto_unlock: unlock(%s) -> %s", from_uri, resp)
+        # auto_hangup 钩子由 button._maybe_schedule_auto_hangup 处理 button 路径，
+        # auto_unlock 路径同样需要 schedule bye 如果 hangup switch 也开。
+        d = self.hass.data.get(DOMAIN, {}).get(self._entry_id, {})
+        if d.get("auto_hangup_on"):
+            _maybe_schedule_auto_hangup(self.hass, self._entry_id, self._api, self._monitor, resp)
 
 
 class DooraccessAutoHangupSwitch(_BaseSwitch):

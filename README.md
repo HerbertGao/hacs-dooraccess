@@ -8,7 +8,8 @@ Home Assistant 前端，对接 [dooraccess-go](../dooraccess-go/) 守护进程�
 
 | 功能 | 实体 |
 |---|---|
-| 6 控制按钮 | `button.unlock`（响铃后开内门，无响铃时 unavailable）/ `button.unlock_outdoor` / `button.bye` / `button.elev_permit` / `button.elev_up` / `button.elev_down` |
+| 1 门禁锁 (v0.3.1) | `lock.dooraccess_unlock`（"门禁"，HomeKit Lock Mechanism；async_unlock 优先用响铃外机，否则 cfg.stations[0]）|
+| 4 控制按钮 | `button.bye` / `button.elev_permit` / `button.elev_up` / `button.elev_down`（v0.3.1 起 `button.unlock` 与 `button.unlock_outdoor` 合并到上面的 lock entity） |
 | 2 用户偏好开关 | `switch.auto_unlock`（响铃自动开内门）/ `switch.auto_hangup`（开门后自动挂断） |
 | 呼叫状态 | `binary_sensor.ring`（60 秒自动复位，HomeKit doorbell device_class）+ HA event `dooraccess_ring` |
 | 在线状态 | `binary_sensor.online` |
@@ -103,12 +104,15 @@ automation:
         event_type: dooraccess_ring
     action:
       - delay: "00:00:02"
-      - service: button.press
+      - service: lock.unlock
         target:
-          entity_id: button.dooraccess_unlock
+          entity_id: lock.dooraccess_unlock
 ```
 
-仅响铃事件触发（`button.unlock` 在无响铃时是 unavailable，HA automation 会自动跳过——双保险，避免误触发协议层 -103 silent FIN）。
+v0.3.1 起 `lock.dooraccess_unlock` 是统一开门入口，响铃时段 `async_unlock` 自动用最近响铃外机，
+窗口外 fallback 到 `cfg.stations[0]`。无 ring 时也能开主门——故 v0.3.0 那种"无响铃时 unavailable
+靠 HA automation 自然跳过"的双保险消失，自动化只要触发就发 wire。如需仅在响铃窗口内开门，
+显式加条件 `condition: state / entity_id: binary_sensor.dooraccess_ring / state: 'on'`。
 
 ## 视频转发（v0.3.0）
 
@@ -145,7 +149,7 @@ camera_image: camera.dooraccess_outdoor_0
 camera_view: live
 entities:
   - entity: binary_sensor.dooraccess_ring
-  - entity: button.dooraccess_unlock_outdoor
+  - entity: lock.dooraccess_unlock
 ```
 
 ### ring → 自动 snapshot 推送
@@ -185,7 +189,7 @@ integration 自动识别为 HomeKit Doorbell accessory。**只需一次** setup�
 
 1. HA UI → 设置 → 设备与服务 → 添加集成 → "HomeKit Bridge"
 2. `entity_filter` 字段填：`include_entities` 含 `camera.dooraccess_outdoor_0`（多
-   外机就全列）+ `binary_sensor.dooraccess_ring`
+   外机就全列）+ `binary_sensor.dooraccess_ring` + `lock.dooraccess_unlock`
 3. 创建后 HA 显示 8 位 PIN code
 4. iPhone 打开"家庭"app → 添加配件 → 扫码或手输 PIN
 5. 配件类别选"门铃" → 完成
@@ -199,7 +203,7 @@ config_entry，独立持久化。
 |---|---|---|
 | 门铃响通知（含画面）| `binary_sensor.dooraccess_ring` (on) → camera live | daemon push `event=ring` + camera 抓帧 |
 | iOS 家庭 app 看 live | `camera.dooraccess_outdoor_0` stream | daemon `/video/<sess>/stream.flv` |
-| iOS 解锁按钮 | `button.dooraccess_unlock_outdoor` | daemon `POST /unlock` + wire 三帧 |
+| iOS 锁 tile（点击开门）| `lock.dooraccess_unlock` (Lock Mechanism) | daemon `POST /unlock` + wire 三帧 |
 
 ### 限制
 
