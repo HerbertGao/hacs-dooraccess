@@ -95,6 +95,17 @@ HACS 端两个 OpenSpec change 合并到同一个 release（第三个提案 `sim
   之前 auto_unlock 路径仅 `_LOGGER.info` 记录响应让 HTTP 200 + 非零 result
   无声成功，用户配 auto_unlock + 门没开时无任何 HA 日志可查。
 
+### Documentation
+
+- **`README.md` HomeKit 章节重写**（v0.3.0 写错）：v0.3.0 误导性写"用 HomeKit
+  Bridge 一次 include camera + ring + lock"——HA 官方文档明确 Camera / Lock /
+  Television / activity-based remote 必须 Accessory 模式，Bridge 协议层无法路由
+  camera stream 也不允许 lock。修正为 3 个 HomeKit integration 的拓扑：
+  (1) Accessory mode camera + `linked_doorbell_sensor: binary_sensor.dooraccess_ring`
+  组成 Doorbell accessory；(2) Accessory mode lock；(3) optional Bridge 收 online /
+  switch / 其它 button。同时把 idle 外机不推 RTP 的限制（memory
+  `anjubao_outdoor_rtp_event_triggered.md`）写进"限制"段。
+
 ## [0.3.0] - 2026-04-27
 
 `add-video-forward` change（与 dooraccess-go v0.3.0 同步发布）：暴露每外机一个

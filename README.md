@@ -179,38 +179,86 @@ automation:
 init.d env）；仍不够 → 关 forward 或换 hAP ax lite (256MB)。详见
 `dooraccess-go/CHANGELOG.md` v0.3.0。
 
-## 一键接入 HomeKit 门铃
+## 接入 HomeKit 门铃 / 摄像头 / 门锁
 
-`camera.dooraccess_outdoor_<N>` (device_class=`doorbell`) +
-`binary_sensor.dooraccess_ring` (device_class=`doorbell`) 组合让 HA 内置 HomeKit
-integration 自动识别为 HomeKit Doorbell accessory。**只需一次** setup。
+> ⚠️ **v0.3.1 修订**：v0.3.0 README 此处误写 "HomeKit Bridge"。HA 官方文档明确
+> [Camera / Lock / Television / activity-based remote 必须用 Accessory 模式](https://www.home-assistant.io/integrations/homekit/)，
+> 不能放进 Bridge：HomeKit 协议层 bridge 串行 request/response 无法路由 camera
+> stream，lock 也强制要求独立 accessory。
 
-### 步骤（5 步）
+dooraccess 在 HomeKit 里需要**最多 3 个独立的 HomeKit integration**（每个一个 PIN，
+每个 iPhone 家庭 app 单独 pair）：
 
-1. HA UI → 设置 → 设备与服务 → 添加集成 → "HomeKit Bridge"
-2. `entity_filter` 字段填：`include_entities` 含 `camera.dooraccess_outdoor_0`（多
-   外机就全列）+ `binary_sensor.dooraccess_ring` + `lock.dooraccess_unlock`
-3. 创建后 HA 显示 8 位 PIN code
-4. iPhone 打开"家庭"app → 添加配件 → 扫码或手输 PIN
-5. 配件类别选"门铃" → 完成
+```
+┌─────────────────────────────────────────────────────────────────┐
+│ #1 Accessory mode — Camera + Doorbell（核心）                   │
+│   single entity:        camera.dooraccess_outdoor_0             │
+│   linked_doorbell_sensor: binary_sensor.dooraccess_ring         │
+│   HomeKit 表现:         门铃 tile（含摄像头预览 + 响铃 push）   │
+├─────────────────────────────────────────────────────────────────┤
+│ #2 Accessory mode — Lock（必须）                                │
+│   single entity:        lock.dooraccess_unlock                  │
+│   HomeKit 表现:         门锁 tile（点击开门）                   │
+├─────────────────────────────────────────────────────────────────┤
+│ #3 Bridge mode — 其它（可选）                                   │
+│   include_entities:                                             │
+│     binary_sensor.dooraccess_online                             │
+│     switch.dooraccess_auto_unlock                               │
+│     switch.dooraccess_auto_hangup                               │
+│     button.dooraccess_bye / elev_*                              │
+└─────────────────────────────────────────────────────────────────┘
+```
 
-之后 HACS 升级 / 删 / 重装都不影响 HomeKit 配置——HomeKit Bridge 是 HA 自身的
-config_entry，独立持久化。
+### 步骤
+
+#### #1 Camera + Doorbell accessory
+
+1. HA UI → 设置 → 设备与服务 → 添加集成 → "HomeKit"
+2. 模式选 **Accessory**（不是 Bridge）
+3. Single entity 选 `camera.dooraccess_outdoor_0`
+4. 完成创建后，找到该 integration 卡片 → 配置选项（齿轮图标）→
+   `Linked Doorbell Sensor` 字段填 `binary_sensor.dooraccess_ring`
+5. HA 弹 8 位 PIN code（截图保存，窗口短）
+6. iPhone "家庭" app → 右上角 + → 添加配件 → 更多选项 → 看见配件 →
+   扫 QR / 手输 PIN
+7. iOS 自动识别为 **门铃**（不是普通 Camera）；选房间完成
+
+#### #2 Lock accessory
+
+1. 重复"添加集成 → HomeKit"，模式选 **Accessory**
+2. Single entity 选 `lock.dooraccess_unlock`
+3. PIN → iPhone 家庭扫码加 → 显示为 **门锁** tile
+
+#### #3 Bridge（其它实体，可选）
+
+1. 添加集成 → "HomeKit" → 模式选 **Bridge**
+2. `include_entities` 勾：`binary_sensor.dooraccess_online` /
+   `switch.dooraccess_auto_unlock` / `switch.dooraccess_auto_hangup` /
+   想要的 button entities
+3. PIN → iPhone 配对一次进 Bridge，所有 entity 一起进家庭
+
+> 一次性 setup 之后 HACS 升级 / 删 / 重装都不影响 HomeKit 配对——这 3 个
+> integration 是 HA 自身 config_entry，独立持久化。
 
 ### HomeKit ↔ dooraccess 行为映射
 
 | HomeKit 端 | HA entity | dooraccess wire |
 |---|---|---|
-| 门铃响通知（含画面）| `binary_sensor.dooraccess_ring` (on) → camera live | daemon push `event=ring` + camera 抓帧 |
-| iOS 家庭 app 看 live | `camera.dooraccess_outdoor_0` stream | daemon `/video/<sess>/stream.flv` |
-| iOS 锁 tile（点击开门）| `lock.dooraccess_unlock` (Lock Mechanism) | daemon `POST /unlock` + wire 三帧 |
+| 门铃响通知（含 snapshot + 开门按钮）| `binary_sensor.dooraccess_ring` `off→on`（DOORBELL device_class）→ 触发 #1 accessory 的 doorbell service | daemon push `event=ring` |
+| iOS 家庭 app 看 live | #1 accessory 的 camera service → HA stream component → HACS proxy view → daemon | `/video/<sess>/stream.flv` |
+| iOS 锁 tile 点击 | #2 accessory 的 lock service → `lock.dooraccess_unlock.async_unlock` | daemon `POST /unlock` + wire 三帧 |
+| 门铃 push 上的"开门"快捷键 | iOS 自动把 #1 doorbell 关联的 Lock 加进 push action（如有 #2 在同房间） | 同上 |
 
 ### 限制
 
-- 不支持 HKSV (HomeKit Secure Video)：需要 hAP 端 H.264 → HEVC 真编码 + iCloud
-  上传，hAP 资源不够。v0.3.0 仅基础 HomeKit Doorbell。
-- snapshot 路径走 HA ffmpeg 抓帧（daemon `/snapshot.jpg` 永远 503，因 hAP CPU
-  无法 H.264 → JPEG 解码）；首帧延迟 ~1s。
+- **idle 状态外机不推 RTP**（事件驱动；详见 memory `anjubao_outdoor_rtp_event_triggered.md`）
+  → 没人按门铃时点开 #1 camera tile 会显示"无法连接到流"；响铃 60s 内点开能看
+  到实时画面。这是协议层限制，不是配置问题。
+- **不支持 HKSV (HomeKit Secure Video)**：需要 hAP 端 H.264 → HEVC 真编码 +
+  iCloud upload，hAP 资源不够。仅基础 HomeKit Doorbell。
+- **Snapshot 路径**走 HA stream component 的 ffmpeg 抓帧（daemon
+  `/snapshot.jpg` 永远 503，因 hAP CPU 无法 H.264 → JPEG 解码）；首帧延迟 ~1-2s。
+- **不支持 Bridge 模式**（HA 协议层限制；本节写法已是唯一可工作的方式）。
 
 ## v0.1 → v0.1.5 升级
 
