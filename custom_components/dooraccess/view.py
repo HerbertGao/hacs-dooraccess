@@ -57,6 +57,9 @@ class DooraccessPushView(HomeAssistantView):
             data["online"] = True
             if event == "ring":
                 data["ring"] = True
+                # v0.1.5: 缓存外机 URI 给"室内机开门"按钮用作 to 参数；
+                # 60s 后自动清空（与 ring sensor TTL 对齐），60s 内再次 ring 重置 timer。
+                data["last_ring_from"] = fields.get("from", "")
                 _schedule_ring_clear(self.hass, self.entry_id)
 
         async_dispatcher_send(self.hass, f"{SIGNAL_STATE_UPDATE}_{self.entry_id}")
@@ -69,11 +72,27 @@ class DooraccessPushView(HomeAssistantView):
 
 
 def _schedule_ring_clear(hass: HomeAssistant, entry_id: str) -> None:
+    """Schedule clearing ring + last_ring_from after RING_AUTO_CLEAR_SECONDS.
+
+    重复响铃在 window 内：取消上次 timer，重新 schedule（不累加，与 daemon 旧 ring buffer 行为一致）。
+    """
+    data = hass.data.get(DOMAIN, {}).get(entry_id)
+    if data is None:
+        return
+
+    # 取消上一次 schedule 的 timer（如果还没 fire）
+    prev_unsub = data.pop("_ring_clear_unsub", None)
+    if prev_unsub is not None:
+        prev_unsub()
+
     @callback
     def _clear(_now) -> None:
         d = hass.data.get(DOMAIN, {}).get(entry_id)
-        if d is not None and d.get("ring"):
-            d["ring"] = False
-            async_dispatcher_send(hass, f"{SIGNAL_STATE_UPDATE}_{entry_id}")
+        if d is None:
+            return
+        d["ring"] = False
+        d["last_ring_from"] = ""
+        d.pop("_ring_clear_unsub", None)
+        async_dispatcher_send(hass, f"{SIGNAL_STATE_UPDATE}_{entry_id}")
 
-    async_call_later(hass, RING_AUTO_CLEAR_SECONDS, _clear)
+    data["_ring_clear_unsub"] = async_call_later(hass, RING_AUTO_CLEAR_SECONDS, _clear)

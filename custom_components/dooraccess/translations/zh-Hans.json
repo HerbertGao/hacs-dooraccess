@@ -30,8 +30,12 @@
       "elev_down": {"name": "呼梯（下行）"}
     },
     "binary_sensor": {
-      "ring": {"name": "门铃"},
-      "online": {"name": "在线"}
+      "ring": {"name": "呼叫状态"},
+      "online": {"name": "在线状态"}
+    },
+    "switch": {
+      "auto_unlock": {"name": "自动开门"},
+      "auto_hangup": {"name": "自动挂断"}
     }
   }
 }

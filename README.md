@@ -8,8 +8,9 @@ Home Assistant 前端，对接 [dooraccess-go](../dooraccess-go/) 守护进程�
 
 | 功能 | 实体 |
 |---|---|
-| 5 控制按钮 | `button.unlock` (响铃后开内门) / `button.unlock_outdoor` / `button.bye` / `button.elev_permit` / `button.elev_up` / `button.elev_down` |
-| 门铃事件 | `binary_sensor.ring`（瞬时，5 秒自动复位）+ HA event `dooraccess_ring` |
+| 6 控制按钮 | `button.unlock`（响铃后开内门，无响铃时 unavailable）/ `button.unlock_outdoor` / `button.bye` / `button.elev_permit` / `button.elev_up` / `button.elev_down` |
+| 2 用户偏好开关 | `switch.auto_unlock`（响铃自动开内门）/ `switch.auto_hangup`（开门后自动挂断） |
+| 呼叫状态 | `binary_sensor.ring`（60 秒自动复位）+ HA event `dooraccess_ring` |
 | 在线状态 | `binary_sensor.online` |
 | HA 事件总线 | `dooraccess_ring` / `_unlock` / `_bye` / `_diagnosis` / `_reload` / `_doorlink` / `_permit` / `_ack` / `_appoint`（带 entry_id + form fields）|
 
@@ -83,6 +84,14 @@ HA UI/automation
 
 ## 自动化示例
 
+### 方式 A：用 switch（推荐，最少配置）
+
+直接在 HA UI 把 `switch.dooraccess_auto_unlock` 切到 on——响铃时立即开内门。
+开 `switch.dooraccess_auto_hangup`——开门后 2 秒自动 bye。
+两个 switch 默认 off（保险），状态 HA 重启后保留（RestoreEntity）。
+
+### 方式 B：用 yaml automation（细粒度控制）
+
 响铃后等 2 秒再开内门：
 
 ```yaml
@@ -98,6 +107,24 @@ automation:
           entity_id: button.dooraccess_unlock
 ```
 
+仅响铃事件触发（`button.unlock` 在无响铃时是 unavailable，HA automation 会自动跳过——双保险，避免误触发协议层 -103 silent FIN）。
+
+## v0.1 → v0.1.5 升级
+
+**重大变化**：daemon 不再维护 ring buffer 和 unlock timer，自动化时序完全搬到 HA 端。
+
+升级**必须双端同步**（先升 HACS 再升 daemon，或一起升；不要单端升级，会出现 "to=空" 路径不兼容）：
+
+1. **升 HACS**：HACS UI → 集成 → DoorAccess (Anjubao) → 重新下载/更新 → 重启 HA
+2. **升 daemon**：scp v0.1.5 binary 到 hAP → restart service
+3. **配自动化**（可选但**推荐**）：
+   - 简单场景：UI 开 `switch.auto_unlock` / `switch.auto_hangup`
+   - 复杂场景：写 yaml automation 用 `dooraccess_ring` 触发
+
+如果之前 daemon `automation.unlock=0` 且不配 HA 自动化，升级后将不再"门铃自动开门"——需要按上面任一方式补配。
+
+旧 `config.yaml` 里的 `automation:` 段可保留（v0.1.5 daemon 会忽略 + log 一行 deprecation warn），也可删除。
+
 ## 与 xswxm/doorlink 共存
 
 不要同时启用两个集成——它们都监听 push 但路径不同（`/api/doorlink/...` vs `/api/dooraccess/...`），但 dooraccess-go 一次只能 push 到一个 URL（state.yaml 里只存一个）。如果你之前装了 xswxm/doorlink，先在 HA 里**删除**那个集成再装本集成。
@@ -106,7 +133,7 @@ automation:
 
 - 没做 options_flow（改 token / 改 IP 需要删除集成重添）
 - 没做 device 重命名（用集成的 Display name 字段）
-- ring sensor 5 秒自动复位是写死的（如需改成手动复位，编辑 `const.py:RING_AUTO_CLEAR_SECONDS = 0`）
+- ring sensor 60 秒自动复位是写死的（如需改成手动复位，编辑 `const.py:RING_AUTO_CLEAR_SECONDS = 0`）
 - `event=permit/ack` 集成里发送但守护端固定返 -8（项目立场，不实现电梯真实放行）
 
 ## 调试
