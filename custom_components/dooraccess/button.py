@@ -43,14 +43,15 @@ async def async_setup_entry(
     api: DooraccessAPI = data["api"]
 
     try:
-        cfg = await api.get_config()
+        # v0.2.0+: GET /info 替代 GET /config（modernize-http-api）
+        info = await api.get_info()
     except Exception as exc:  # noqa: BLE001
-        _LOGGER.warning("dooraccess: get_config failed (using empty defaults): %s", exc)
-        cfg = {}
+        _LOGGER.warning("dooraccess: get_info failed (using empty defaults): %s", exc)
+        info = {}
 
-    monitor = cfg.get("sip", "")
-    stations = cfg.get("stations") or []
-    outdoor = stations[0]["sip"] if stations else ""
+    monitor = info.get("monitor", "")
+    outdoor_stations = info.get("outdoor_stations") or []
+    outdoor = outdoor_stations[0]["sip"] if outdoor_stations else ""
 
     entities: list[ButtonEntity] = [
         DooraccessUnlockIndoorButton(entry.entry_id, api, monitor),

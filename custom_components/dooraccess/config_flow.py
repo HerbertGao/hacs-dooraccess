@@ -50,18 +50,17 @@ class DooraccessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             try:
                 session = async_get_clientsession(self.hass)
+                # v0.2.0+: GET /info 替代 GET /config（modernize-http-api）
                 async with session.get(
-                    f"http://{host}:{port}/config",
+                    f"http://{host}:{port}/info",
                     timeout=aiohttp.ClientTimeout(total=5),
                 ) as resp:
                     if resp.status != 200:
                         errors["base"] = "cannot_connect"
                     else:
-                        cfg = await resp.json(content_type=None)
-                        # v0.1.6+: 校验 daemon 身份字段（防误连恶意本地 HTTP 服务窃取
-                        # 后续握手发出的 HA-LLT）。daemon 是 dooraccess-go 自报的固定常量，
-                        # 不是来自用户配置的 brand。
-                        if cfg.get("daemon") != "dooraccess-go":
+                        info = await resp.json(content_type=None)
+                        # 校验 daemon 身份字段（防误连恶意本地 HTTP 服务窃取后续握手发出的 HA-LLT）
+                        if info.get("daemon") != "dooraccess-go":
                             errors["base"] = "wrong_daemon"
             except Exception as exc:  # noqa: BLE001
                 _LOGGER.warning("config_flow probe failed: %s", exc)

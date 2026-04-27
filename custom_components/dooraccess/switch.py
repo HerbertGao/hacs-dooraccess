@@ -39,14 +39,14 @@ async def async_setup_entry(
     data = hass.data[DOMAIN][entry.entry_id]
     api: DooraccessAPI = data["api"]
 
-    # monitor 从 daemon /config 读（与 button.py 同源）；失败时给空字符串，
+    # monitor 从 daemon /info 读（v0.2.0+ 与 button.py 同源）；失败时给空字符串，
     # auto_unlock 触发时会失败但不 crash。
     try:
-        cfg = await api.get_config()
+        info = await api.get_info()
     except Exception as exc:  # noqa: BLE001
-        _LOGGER.warning("dooraccess: switch get_config failed (using empty defaults): %s", exc)
-        cfg = {}
-    monitor = cfg.get("sip", "")
+        _LOGGER.warning("dooraccess: switch get_info failed (using empty defaults): %s", exc)
+        info = {}
+    monitor = info.get("monitor", "")
 
     async_add_entities([
         DooraccessAutoUnlockSwitch(entry.entry_id, api, monitor),

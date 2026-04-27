@@ -4,7 +4,8 @@ URL: /api/dooraccess/<path_id>
 Auth: handled by HA itself — daemon must include `Authorization: Bearer <LLT>`
 where LLT is the long-lived access token HACS auto-created at config time
 and sent to the daemon via handshake. We don't roll our own auth.
-Body: form-urlencoded "event=<n>&<k>=<v>&..."
+Body (v0.2.0+): JSON `{"event":"<n>", "<k>":"<v>", ...}`
+  v0.1.x 是 form-urlencoded；v0.2.0 起 daemon 与 HACS 同步改 JSON。
 """
 from __future__ import annotations
 
@@ -43,9 +44,16 @@ class DooraccessPushView(HomeAssistantView):
         self.name = f"api:dooraccess:{path_id}"
 
     async def post(self, request: web.Request) -> web.Response:
-        post = await request.post()
-        event = post.get("event", "")
-        fields = {k: v for k, v in post.items() if k != "event"}
+        # v0.2.0: daemon push body is JSON (v0.1.x was form-urlencoded)
+        try:
+            body = await request.json()
+        except Exception as exc:  # noqa: BLE001 — daemon sometimes sends empty body on edge cases
+            _LOGGER.warning("dooraccess push: invalid JSON body: %s", exc)
+            return web.Response(status=400, text="invalid JSON")
+        if not isinstance(body, dict):
+            return web.Response(status=400, text="JSON body must be an object")
+        event = str(body.get("event", ""))
+        fields = {k: v for k, v in body.items() if k != "event"}
 
         ha_event = EVENT_MAP.get(event)
         if not ha_event:
