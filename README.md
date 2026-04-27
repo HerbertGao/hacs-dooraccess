@@ -211,31 +211,76 @@ dooraccess 在 HomeKit 里需要**最多 3 个独立的 HomeKit integration**（
 
 ### 步骤
 
-#### #1 Camera + Doorbell accessory
+推荐**全 YAML 配置**（一处 yaml block 配 3 个实例，配置即代码，可 git 跟踪）。
+也可以混合（仅 #1 必须 YAML 因为要 `linked_doorbell_sensor`，#2 #3 走 UI 也行）。
 
-1. HA UI → 设置 → 设备与服务 → 添加集成 → "HomeKit"
-2. 模式选 **Accessory**（不是 Bridge）
-3. Single entity 选 `camera.dooraccess_outdoor_0`
-4. 完成创建后，找到该 integration 卡片 → 配置选项（齿轮图标）→
-   `Linked Doorbell Sensor` 字段填 `binary_sensor.dooraccess_ring`
-5. HA 弹 8 位 PIN code（截图保存，窗口短）
-6. iPhone "家庭" app → 右上角 + → 添加配件 → 更多选项 → 看见配件 →
-   扫 QR / 手输 PIN
-7. iOS 自动识别为 **门铃**（不是普通 Camera）；选房间完成
+#### 全 YAML 方案（推荐）
 
-#### #2 Lock accessory
+⚠️ **前置**：如果之前 UI 已经创建过 HomeKit accessory / Bridge，先全部删掉
+（设置 → 设备与服务 → 找到 HomeKit 卡片 → ⋮ → 删除），避免端口冲突 + 重复
+pair。
 
-1. 重复"添加集成 → HomeKit"，模式选 **Accessory**
-2. Single entity 选 `lock.dooraccess_unlock`
-3. PIN → iPhone 家庭扫码加 → 显示为 **门锁** tile
+编辑 `/config/configuration.yaml`，加：
 
-#### #3 Bridge（其它实体，可选）
+```yaml
+homekit:
+  # ──────────── #1 Camera + Doorbell ────────────
+  # accessory 模式 + linked_doorbell_sensor → HomeKit 识别为门铃
+  # （UI Options flow 不暴露 linked_doorbell_sensor，必须 YAML）
+  - name: "DoorAccess Doorbell"
+    mode: accessory
+    port: 51827
+    filter:
+      include_entities:
+        - camera.dooraccess_outdoor_0
+    entity_config:
+      camera.dooraccess_outdoor_0:
+        linked_doorbell_sensor: binary_sensor.dooraccess_ring
+        # 可选 support_audio: false（默认 false；我们没实现双向音频）
 
-1. 添加集成 → "HomeKit" → 模式选 **Bridge**
-2. `include_entities` 勾：`binary_sensor.dooraccess_online` /
-   `switch.dooraccess_auto_unlock` / `switch.dooraccess_auto_hangup` /
-   想要的 button entities
-3. PIN → iPhone 配对一次进 Bridge，所有 entity 一起进家庭
+  # ──────────── #2 Lock ────────────
+  # accessory 模式（HA 文档要求 Lock 必须 accessory，不能 Bridge）
+  - name: "DoorAccess Lock"
+    mode: accessory
+    port: 51828
+    filter:
+      include_entities:
+        - lock.dooraccess_unlock
+
+  # ──────────── #3 Bridge（其它实体）────────────
+  # 普通 entity 进 Bridge：online / switch / 非 unlock 的 button
+  - name: "DoorAccess Bridge"
+    mode: bridge
+    port: 51829
+    filter:
+      include_entities:
+        - binary_sensor.dooraccess_online
+        - switch.dooraccess_auto_unlock
+        - switch.dooraccess_auto_hangup
+        - button.dooraccess_bye
+        - button.dooraccess_elev_permit
+        - button.dooraccess_elev_up
+        - button.dooraccess_elev_down
+```
+
+**端口规则**：每个 HomeKit 实例占一个 TCP 端口（mDNS 暴露给 iOS）。默认 `21063`，
+我们用 51827/828/829（避开默认 + 不互撞）。**必须各不相同**。
+
+**操作流**：
+
+1. 删掉之前 UI 创建的 HomeKit 实例（如有）
+2. 把上面 YAML 加到 `/config/configuration.yaml`
+3. HA UI → 开发者工具 → YAML 选项卡 → 「检查配置」点击验证语法
+4. 通过后点「全部 YAML 配置」下「HomeKit」的「重新加载」（或者 HA 重启；首次
+   引入 `homekit:` 块需 restart）
+5. 重启后 HA UI → 设置 → 设备与服务 看到 3 个 HomeKit 实例各显示 PIN code
+6. iPhone "家庭" app **依次** pair 3 次：
+   - "DoorAccess Doorbell" → iOS 识别为**门铃**（自动启用 Doorbell push）
+   - "DoorAccess Lock" → iOS 识别为**门锁**
+   - "DoorAccess Bridge" → iOS 把里面 entity 各显示为对应类型 tile（开关 +
+     binary_sensor + button）
+7. 三 tile 推荐都放同一个房间（如"前门"），iOS 会自动把门铃 push 上的"开门"
+   快捷键关联到同房间的 lock
 
 > 一次性 setup 之后 HACS 升级 / 删 / 重装都不影响 HomeKit 配对——这 3 个
 > integration 是 HA 自身 config_entry，独立持久化。
