@@ -7,10 +7,42 @@ hacs-dooraccess 版本变更记录。
 ## [0.3.1] - Unreleased
 
 v0.3.0 实测发现的 polish + UX 修复 bundle。daemon 端零代码改动；
-HACS 端三个独立 OpenSpec change 合并到同一个 release：
+HACS 端两个 OpenSpec change 合并到同一个 release（第三个提案 `simplify-path-id`
+实施完成后 Codex review 抓到 SSRF 类 high finding 整体回滚，归档为已废弃）：
+
 - `add-camera-gating-on-forward`
 - `unlock-as-lock-entity`
-- `simplify-path-id`
+- ~~`simplify-path-id`~~（已废弃，详见 archive 中的提案 + design.md 决策对比）
+
+### Added
+
+- **`lock.dooraccess_unlock` entity（"门禁" / "Door access"）**（change
+  `unlock-as-lock-entity`）：替代 v0.3.0 两个 unlock button。`_attr_is_locked = True`
+  永远（电控锁瞬时开门后立即复位的物理事实）；`async_unlock` fallback chain：
+  `entry_data["last_ring_from"]`（响铃 60s 窗口内）> `cfg.stations[0]`。
+  失败路径抛 `HomeAssistantError`，HA service 调用方 + HomeKit Lock tile
+  看到失败状态——不再静默吞错让 HomeKit 误显示开门成功。失败覆盖三类：
+  (1) 无目标（无 last_ring + 无配置默认外机）；(2) `api.unlock()` 抛异常
+  （daemon 不可达 / HTTP 错 / 超时）；(3) daemon HTTP 200 + `{"result": <非零>}`
+  业务级失败（silent FIN / 外机离线 / ring state machine 拒绝 /
+  unsupported / wire 超时 等，review v3 fix）。
+  HA → HomeKit Bridge 把 lock domain 自动映射为 **HomeKit Lock Mechanism Service**
+  （锁 tile，不是 v0.3.0 button → Outlet 误映射）。`unique_id` 与旧
+  `button.dooraccess_unlock` 同名（`<entry_id>_unlock`），但 HA entity_registry
+  key 是 `(domain, platform, unique_id)` 不会自动跨 domain 迁移——v0.3.1 **不**
+  实现迁移逻辑（保持代码整洁），用户从 v0.3.0 升级时旧 button entry 变 orphan，
+  新 lock entity 全新创建，customization 需要重新设置（详见 Migration 段）。
+
+### Removed
+
+- **`button.dooraccess_unlock`**（v0.1.5 室内机开门按钮）：功能并入 `lock.dooraccess_unlock`。
+  v0.3.0 该按钮在响铃 60s 窗口外 unavailable，HomeKit Bridge 显示"服务不可用"
+  报错。
+- **`button.dooraccess_unlock_outdoor`**（v0.1.0 室外机开门按钮）：功能并入
+  `lock.dooraccess_unlock`。单外机部署下两个 button 完全等价；多外机暂不在 v0.3.1
+  scope（用户已确认；v0.4 候选）。
+- 保留 `button.bye` / `button.elev_permit` / `button.elev_up` / `button.elev_down`
+  （非 unlock 语义不动）。
 
 ### Fixed
 
@@ -28,6 +60,40 @@ HACS 端三个独立 OpenSpec change 合并到同一个 release：
 - 切换 daemon `cfg.video.forward` 状态后**必须** reload HACS 集成（HA UI →
   设置 → 设备与服务 → DoorAccess 卡片 → ⋮ → 重新加载）才能让 camera platform
   重新评估。toggle 是低频操作，不实现 dispatcher signal 自动响应。
+- **button.unlock → lock.unlock 自动化迁移（用户手动）**：
+  - yaml automation：
+    - 旧：`service: button.press / target: { entity_id: button.dooraccess_unlock }`
+    - 新：`service: lock.unlock / target: { entity_id: lock.dooraccess_unlock }`
+  - HomeKit Bridge entity_filter：把 `button.dooraccess_unlock_outdoor` /
+    `button.dooraccess_unlock` 替换成 `lock.dooraccess_unlock`
+  - **entity_registry：v0.3.1 不实现自动迁移**（保持代码整洁，单用户场景
+    可接受手动重配）。HA registry key 是 `(domain, platform, unique_id)`，
+    跨 domain 不会自动迁移：升级后 `button.dooraccess_unlock` /
+    `button.dooraccess_unlock_outdoor` 在 HA UI 显示为 orphan（"未提供"），
+    `lock.dooraccess_unlock` 全新创建。**用户需手动**：(1) HA UI → 设置 →
+    设备与服务 → DoorAccess → 删除 orphan button entries；(2) 在新
+    `lock.dooraccess_unlock` 上重新设置 icon / name / area / disabled state /
+    HomeKit metadata。如需迁移自动化未来再做（v0.4 候选；当前不做）。
+- **行为变化**：v0.3.1 lock entity 永久 available。v0.3.0 旧 `button.dooraccess_unlock`
+  在无 ring 时 unavailable 自动跳过 automation——v0.3.1 起任何 `lock.unlock` 服务
+  调用都会尝试发 wire（fallback 到 `cfg.stations[0]`）。如需仅响铃窗口内开门，
+  yaml automation 显式加 `condition: state / entity_id: binary_sensor.dooraccess_ring
+  / state: 'on'`。
+- **失败可见性**：`lock.unlock` 服务调用在 (1) 无目标（无 last_ring + 无配置
+  默认外机）、(2) daemon wire 报错（异常 / HTTP 错）、(3) daemon HTTP 200 +
+  非零 `result`（业务级拒绝，如 `-2` silent FIN / 外机离线、`-8` unsupported、
+  `-100` 无配置外机、`-103` 协议错、`-104` wire 超时 等）三类情况下抛
+  `HomeAssistantError`，HA service caller 看到失败、HomeKit Lock tile 反馈
+  失败状态（v0.3.1 review fix #1 + v3：之前静默吞 Exception **以及** 把 HTTP
+  200 + 非零 result 也当作成功，让 HomeKit 误显示"开门成功"）。锁状态本身
+  仍始终是 `locked`（电控锁瞬时复位的物理事实）。
+  **`switch.dooraccess_auto_unlock` 自动开门路径同样覆盖**（review v4 fix）：
+  抽出 `button._check_unlock_response` 共享 helper，`switch._on_ring` 在
+  `api.unlock` 返回后执行同一套 result 校验；非零 result 时 ERROR 级别 log
+  （fire-and-forget callback 不能 raise，否则 crash dispatcher signal
+  handler）+ 跳过 auto_hangup 调度（避免在未真正开门的 session 上挂断）。
+  之前 auto_unlock 路径仅 `_LOGGER.info` 记录响应让 HTTP 200 + 非零 result
+  无声成功，用户配 auto_unlock + 门没开时无任何 HA 日志可查。
 
 ## [0.3.0] - 2026-04-27
 

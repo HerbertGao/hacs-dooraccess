@@ -15,7 +15,7 @@ DEFAULT_NAME = "DoorAccess"
 
 API_URL_TEMPLATE = "/api/dooraccess/{path_id}"
 
-PLATFORMS: list[str] = ["button", "binary_sensor", "switch", "camera"]
+PLATFORMS: list[str] = ["button", "binary_sensor", "switch", "camera", "lock"]
 
 # HA event bus event names (user automations subscribe to these)
 EVENT_RING = f"{DOMAIN}_ring"

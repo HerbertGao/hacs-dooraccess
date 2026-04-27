@@ -22,12 +22,13 @@
   },
   "entity": {
     "button": {
-      "unlock": {"name": "Unlock (indoor station)"},
-      "unlock_outdoor": {"name": "Unlock (outdoor station)"},
       "bye": {"name": "Hang up"},
       "elev_permit": {"name": "Elev permit"},
       "elev_up": {"name": "Elev call up"},
       "elev_down": {"name": "Elev call down"}
+    },
+    "lock": {
+      "unlock": {"name": "Door access"}
     },
     "binary_sensor": {
       "ring": {"name": "Call status"},

@@ -1,11 +1,14 @@
-"""DoorAccess buttons: 6 actions mapped to daemon events.
+"""DoorAccess buttons: 4 non-unlock actions mapped to daemon events.
 
-v0.1.5 decouple-automation:
-  - "unlock" 是室内机开门，依赖最近一次响铃缓存（entry_data["last_ring_from"]）
-    作为 to 参数；缓存为空时按钮 unavailable（HA UI 灰色 + tooltip "unavailable"）。
-  - "unlock_outdoor" 直接用配置的外机 URI，永远 available。
-  - 任意 unlock 成功后如果 entry_data["auto_hangup_on"] = True（switch.auto_hangup
-    enabled），延迟 AUTO_HANGUP_DELAY_SECONDS 后自动调 api.bye()。
+v0.3.1 unlock-as-lock-entity: `button.unlock` + `button.unlock_outdoor` 删除，
+功能合并到 `lock.dooraccess_unlock`（lock.py，HomeKit Lock Mechanism）。
+仅保留非 unlock 语义的 button：
+  - `bye` 挂断
+  - `elev_permit` 电梯放行
+  - `elev_up` / `elev_down` 呼梯
+
+`_maybe_schedule_auto_hangup` helper 留在本文件（lock.py 也 import 用）；
+删除的话需要单独 helper 模块，复杂度不必要。
 """
 from __future__ import annotations
 
@@ -19,14 +22,11 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 
 from .api import DooraccessAPI
-from .const import AUTO_HANGUP_DELAY_SECONDS, DOMAIN, SIGNAL_STATE_UPDATE
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from .const import AUTO_HANGUP_DELAY_SECONDS, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
 _ICONS = {
-    "unlock": "mdi:lock-open",
-    "unlock_outdoor": "mdi:door-open",
     "bye": "mdi:phone-hangup",
     "elev_permit": "mdi:elevator",
     "elev_up": "mdi:elevator-up",
@@ -53,10 +53,8 @@ async def async_setup_entry(
     outdoor_stations = info.get("outdoor_stations") or []
     outdoor = outdoor_stations[0]["sip"] if outdoor_stations else ""
 
-    entities: list[ButtonEntity] = [
-        DooraccessUnlockIndoorButton(entry.entry_id, api, monitor),
-    ]
-    for kind in ("unlock_outdoor", "bye", "elev_permit", "elev_up", "elev_down"):
+    entities: list[ButtonEntity] = []
+    for kind in ("bye", "elev_permit", "elev_up", "elev_down"):
         entities.append(DooraccessButton(entry.entry_id, api, kind, monitor, outdoor))
 
     async_add_entities(entities)
@@ -96,11 +94,7 @@ class DooraccessButton(ButtonEntity):
     async def async_press(self) -> None:
         kind = self._kind
         try:
-            if kind == "unlock_outdoor":
-                resp = await self._api.unlock(self._monitor, self._outdoor)
-                _LOGGER.info("dooraccess press %s -> %s", kind, resp)
-                _maybe_schedule_auto_hangup(self.hass, self._entry_id, self._api, self._monitor, resp)
-            elif kind == "bye":
+            if kind == "bye":
                 resp = await self._api.bye(self._monitor)
                 _LOGGER.info("dooraccess press %s -> %s", kind, resp)
             elif kind == "elev_permit":
@@ -119,66 +113,22 @@ class DooraccessButton(ButtonEntity):
             raise
 
 
-class DooraccessUnlockIndoorButton(ButtonEntity):
-    """Indoor-station unlock button (v0.1.5).
+def _check_unlock_response(resp: object) -> tuple[bool, str | None]:
+    """Return (True, None) if daemon confirms unlock succeeded; (False, diagnostic) otherwise.
 
-    available iff entry_data["last_ring_from"] is non-empty (i.e. within the 60s ring window).
-    On press: send unlock with `to` = last_ring_from. After success, optionally schedule bye
-    if auto_hangup switch is on.
+    v0.3.1 review v3+v4: daemon returns HTTP 200 + JSON `{"result": int}`; non-zero
+    result is business-level failure (silent FIN / state machine refused / protocol
+    error / wire timeout / unsupported / outdoor offline 等). Callers should treat
+    as failure: service-call paths (lock.async_unlock) raise HomeAssistantError so
+    HA caller / HomeKit Lock tile see failure; fire-and-forget paths
+    (switch._on_ring) log ERROR for user visibility.
     """
-
-    _attr_has_entity_name = True
-    _attr_should_poll = False
-
-    def __init__(self, entry_id: str, api: DooraccessAPI, monitor: str) -> None:
-        self._entry_id = entry_id
-        self._api = api
-        self._monitor = monitor
-        self._attr_unique_id = f"{entry_id}_unlock"
-        self._attr_translation_key = "unlock"
-        self._attr_icon = _ICONS["unlock"]
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        return DeviceInfo(
-            identifiers={(DOMAIN, self._entry_id)},
-            name="DoorAccess",
-            manufacturer="anjubao",
-            model="dooraccess-go replica",
-        )
-
-    @property
-    def available(self) -> bool:
-        d = self.hass.data.get(DOMAIN, {}).get(self._entry_id, {})
-        return bool(d.get("last_ring_from"))
-
-    async def async_added_to_hass(self) -> None:
-        # 订阅 state-update 信号让 UI 在 ring 缓存变化时及时刷新 availability
-        self.async_on_remove(
-            async_dispatcher_connect(
-                self.hass,
-                f"{SIGNAL_STATE_UPDATE}_{self._entry_id}",
-                self._handle_update,
-            )
-        )
-
-    @callback
-    def _handle_update(self) -> None:
-        self.async_write_ha_state()
-
-    async def async_press(self) -> None:
-        d = self.hass.data.get(DOMAIN, {}).get(self._entry_id, {})
-        last_ring_from = d.get("last_ring_from", "")
-        if not last_ring_from:
-            _LOGGER.warning("dooraccess unlock_indoor: no recent ring, ignoring press")
-            return
-        try:
-            resp = await self._api.unlock(self._monitor, last_ring_from)
-            _LOGGER.info("dooraccess press unlock (indoor) -> %s", resp)
-            _maybe_schedule_auto_hangup(self.hass, self._entry_id, self._api, self._monitor, resp)
-        except Exception as exc:  # noqa: BLE001
-            _LOGGER.error("dooraccess press unlock (indoor) failed: %s", exc)
-            raise
+    if not isinstance(resp, dict):
+        return False, f"non-dict response: {resp!r}"
+    result = resp.get("result")
+    if result != 0:
+        return False, f"result={result}, body={resp}"
+    return True, None
 
 
 def _maybe_schedule_auto_hangup(

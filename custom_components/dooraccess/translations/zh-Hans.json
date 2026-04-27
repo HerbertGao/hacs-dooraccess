@@ -22,12 +22,13 @@
   },
   "entity": {
     "button": {
-      "unlock": {"name": "室内机开门"},
-      "unlock_outdoor": {"name": "室外机开门"},
       "bye": {"name": "挂断"},
       "elev_permit": {"name": "电梯放行"},
       "elev_up": {"name": "呼梯（上行）"},
       "elev_down": {"name": "呼梯（下行）"}
+    },
+    "lock": {
+      "unlock": {"name": "门禁"}
     },
     "binary_sensor": {
       "ring": {"name": "呼叫状态"},
