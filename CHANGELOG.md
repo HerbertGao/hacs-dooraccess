@@ -4,6 +4,46 @@ hacs-dooraccess 版本变更记录。
 
 格式：[Keep a Changelog](https://keepachangelog.com)。
 
+## [0.2.0] - 2026-04-27
+
+`modernize-http-api` change（与 dooraccess-go v0.2.0 同步发布）：跟随 daemon 切换
+到 REST/JSON HTTP 表面调整 HACS 端 api.py + view.py。
+
+### Added
+
+- **api.py 加 3 个 JSON method**：`_post_json` / `_put_json` / `_get_json`，替代
+  v0.1 的 `_post_form` / `_get` / `_put`
+- **`api.get_info()` method**：GET /info 替代 GET /config，HACS 探活 + button 字段映射都用它
+- **`api.ack(from, to)` method**：v0.2.0 daemon 暴露 POST /ack endpoint（v0.1 没有）
+
+### Changed
+
+- **api 所有业务 method 改 REST/JSON 路径**：
+  - `unlock(from, to)` → POST /unlock JSON body
+  - `appoint(from, to, direct)` → POST /elev/up | /elev/down（按 direct 选）
+  - `bye(from)` → POST /bye
+  - `permit(from, to)` → POST /permit
+  - `handshake(api, token)` → PUT /hass（替代 POST / event=doorlink）
+- **view.py 反向 push 接收**：`await request.post()` → `await request.json()`；
+  daemon v0.2.0 起 push body 是 JSON
+- **config_flow.py 探活路径**：GET /config → GET /info（daemon 字段身份校验保持
+  v0.1.6 行为：cfg.get("daemon") != "dooraccess-go" → wrong_daemon）
+- **button.py 字段映射**：从 cfg["sip"] / cfg["stations"] 改为
+  info["monitor"] / info["outdoor_stations"]
+- **manifest.json version** 0.1.6 → 0.2.0
+
+### Removed
+
+- `_post_form` method（form-urlencoded 路径完全删除）
+- `get_config()` method（被 get_info() 取代）
+
+### Migration
+
+- **双端必须同步升级**到 v0.2.0：v0.1.6 ↔ v0.2.0 协议表面不兼容
+  - 旧 HACS + 新 daemon：HACS 走 form POST /，daemon 已删 → 404
+  - 新 HACS + 旧 daemon：HACS 走 PUT /hass，旧 daemon 不识别 → 404
+- 已配置的集成实例不需要重新填表；HACS 升级后自动用新协议路径
+
 ## [0.1.6] - 2026-04-27
 
 `prune-dead-config` change（与 dooraccess-go v0.1.6 同步发布）：跟随 daemon 的
