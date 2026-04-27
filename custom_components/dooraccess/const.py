@@ -15,7 +15,7 @@ DEFAULT_NAME = "DoorAccess"
 
 API_URL_TEMPLATE = "/api/dooraccess/{path_id}"
 
-PLATFORMS: list[str] = ["button", "binary_sensor"]
+PLATFORMS: list[str] = ["button", "binary_sensor", "switch"]
 
 # HA event bus event names (user automations subscribe to these)
 EVENT_RING = f"{DOMAIN}_ring"
@@ -44,5 +44,11 @@ EVENT_MAP = {
 # Dispatcher signals (entity-internal)
 SIGNAL_STATE_UPDATE = f"{DOMAIN}_state_update"
 
-# Auto-clear ring sensor N seconds after last ring push
-RING_AUTO_CLEAR_SECONDS = 5
+# Auto-clear ring sensor + last_ring_from cache N seconds after last ring push.
+# v0.1.5: 5 → 60 to align with daemon ring window (人类反应时间足够 + 与原 daemon
+# ring buffer TTL 一致；HA UI 在 60s 内显示"呼叫中"让用户按"室内机开门"按钮）。
+RING_AUTO_CLEAR_SECONDS = 60
+
+# Auto-hangup default delay after a successful unlock (when switch.auto_hangup is on).
+# 等价 v0.1 daemon `automation.hangup=2`。
+AUTO_HANGUP_DELAY_SECONDS = 2

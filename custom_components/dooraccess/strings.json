@@ -30,8 +30,12 @@
       "elev_down": {"name": "Elev call down"}
     },
     "binary_sensor": {
-      "ring": {"name": "Ring"},
-      "online": {"name": "Online"}
+      "ring": {"name": "Call status"},
+      "online": {"name": "Online status"}
+    },
+    "switch": {
+      "auto_unlock": {"name": "Auto unlock"},
+      "auto_hangup": {"name": "Auto hangup"}
     }
   }
 }
