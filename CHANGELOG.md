@@ -4,6 +4,183 @@ hacs-dooraccess 版本变更记录。
 
 格式：[Keep a Changelog](https://keepachangelog.com)。
 
+## [0.3.1] - Unreleased
+
+v0.3.0 实测发现的 polish + UX 修复 bundle。daemon 端零代码改动；
+HACS 端三个独立 OpenSpec change 合并到同一个 release：
+- `add-camera-gating-on-forward`
+- `unlock-as-lock-entity`
+- `simplify-path-id`
+
+### Fixed
+
+- **`camera.dooraccess_outdoor_*` 在 cfg.video.forward=false 时不再创建**
+  （change `add-camera-gating-on-forward`）：v0.3.0 仅在 entity `available` 属性
+  上 gate forward 状态，导致 entity_registry 注册了灰色卡片；用户点击触发 HA
+  frontend `/api/camera_proxy_stream/...?token=undefined` → 403 Forbidden（HA
+  stream component 没创建 stream，access_token 没生成，frontend 把字面 `undefined`
+  拼到 URL）。修复：把 gate 提前到 `camera.async_setup_entry` 入口，
+  forward=false 时直接 return 不注册任何 entity。HomeKit Bridge entity_filter
+  含旧 camera entity 时也不会再报"服务不可用"。
+
+### Migration
+
+- 切换 daemon `cfg.video.forward` 状态后**必须** reload HACS 集成（HA UI →
+  设置 → 设备与服务 → DoorAccess 卡片 → ⋮ → 重新加载）才能让 camera platform
+  重新评估。toggle 是低频操作，不实现 dispatcher signal 自动响应。
+
+## [0.3.0] - 2026-04-27
+
+`add-video-forward` change（与 dooraccess-go v0.3.0 同步发布）：暴露每外机一个
+`camera.dooraccess_outdoor_<N>` entity，让外机视频流接入 HA + 一键接入 HomeKit
+Doorbell。
+
+### Added
+
+- **camera platform**：`PLATFORMS += "camera"`（const.py），新文件 `camera.py`。
+  - `DooraccessOutdoorCamera`：每个 cfg.outdoor_stations 一个 entity，
+    `unique_id = <entry_id>_outdoor_<idx>_camera`
+  - `device_class = doorbell` —— 让 HA `homekit` integration 识别为 HomeKit Doorbell
+  - `stream_source()` 返 daemon `/video/<session>/stream.flv` URL；HA stream
+    component 用 ffmpeg backend 拉
+  - `available` 跟 daemon `/info.video.forward_supported` —— forward off 时
+    entity unavailable
+- **api.py video methods**：`video_start(outdoor)` / `video_stop(outdoor)` /
+  `video_stream_url(session_id)` / `video_snapshot_url(session_id)`
+- **`__init__.py` 探活缓存**：`async_setup_entry` 调 `get_info()` 把
+  `video.forward_supported` / `video.format` / `outdoor_stations` 列表缓存
+  到 `entry_data`（camera platform setup 用）
+- **translations**：`entity.camera.outdoor.name` 中文 "外机摄像头 ({idx})" / 英文
+  "Outdoor camera ({idx})"，placeholder `{idx}` = 1-based station index
+- **README "## 视频转发（v0.3.0）" 章节**：开关说明 / Lovelace card 示例 /
+  ring → snapshot 自动化示例 / hAP 资源约束说明
+- **README "## 一键接入 HomeKit 门铃" 章节**：5 步 setup + 行为映射表 + HKSV 限制说明
+
+### Changed
+
+- **`binary_sensor.DooraccessRingSensor`**：device_class
+  `BinarySensorDeviceClass.OCCUPANCY` → `DOORBELL`（旧 HA core 无 DOORBELL 时
+  getattr fallback 到 OCCUPANCY，向后兼容）
+
+### Fixed
+
+- **`__init__.py` setup 阶段连接错误改 `ConfigEntryNotReady`**（Codex review #1）：
+  之前 daemon 不可达时 setup 吞掉异常 + 把 `outdoor_stations` 留空，camera
+  platform 不创建任何 entity 并永久停留——必须手动 reload 集成才能恢复。
+  现在 `aiohttp.ClientError` / `asyncio.TimeoutError` → `ConfigEntryNotReady`
+  让 HA 走带退避的自动重试；200 + 损坏 JSON 仍 warn + 降级（重试无意义）
+- **camera entity unload 时调 `/video/stop`**（Codex review #2）：之前
+  `stream_source()` 起 session 后从不停止，daemon 端 preview 会一直占着
+  视频资源等 60s TTL 过期；reload 集成 / 频繁 snapshot 会让新 preview 排队。
+  现在 `async_will_remove_from_hass` best-effort 调 `api.video_stop()`
+- **manifest.json 加 `stream` 依赖**（Codex review #3）：camera 用
+  `CameraEntityFeature.STREAM` 必须依赖 HA 内置 stream 集成才有 ffmpeg backend；
+  之前只声明 `["http"]` 在干净 HA 安装上 live view + snapshot fallback 都会
+  无声失败
+- **`__init__.py` setup 阶段 HTTP 5xx/408/504 也走 `ConfigEntryNotReady`**
+  （Codex review v2 #1）：第一轮 fix 只覆盖 transport 错误（aiohttp.ClientError /
+  TimeoutError），但 `_get_json` 在 HTTP 4xx/5xx 时抛 `RuntimeError` 仍被 generic
+  `except Exception` 吞成 `info={}` → camera 永久空 entity。现新增
+  `DooraccessHTTPError(status=...)`（api.py），setup 把 retryable 状态
+  (408/425/429/500/502/503/504/509) 转 `ConfigEntryNotReady` 让 HA 自动重试；
+  4xx 非 retryable（路径错/鉴权）保持 degrade 行为
+- **`camera.stream_source()` 用 daemon 返回的 `stream_url`**（Codex review v2 #2）：
+  之前总是 `video_stream_url(sess_id)` 硬编 `.flv` 后缀，无视 `/info.video.format`
+  设置；mjpeg 配置下 HA 会拉到错误 URL 永远连不上。现优先用 daemon
+  `/video/start` 返回的 canonical `stream_url`（经 `resolve_stream_url` 转
+  绝对地址），daemon 不返时按 `entry_data["video_format"]` fallback 重建
+  (`stream.flv` / `stream.mjpeg`)。同步删除误导性 `api.video_stream_url()`
+  helper（camera.py 是唯一 caller）
+- **`api.resolve_stream_url()` 同源校验防 SSRF**（Codex review v3，high）：
+  v2 fix 把 daemon 返回的 `stream_url` 直接 trust，绝对 URL 原样穿透。
+  受损/被错配的 daemon 可指定任意 host:port 让 HA stream/ffmpeg 抓
+  HA admin 接口 / AWS metadata / 第三方服务器（SSRF）。现绝对 URL 必须
+  匹配 `(scheme=http, host=<configured daemon host>, port=<configured port>)`
+  才返回；不匹配返 `None`，`camera.stream_source()` warn 一行后退回
+  按 `video_format` 重建本地 daemon URL 的 fallback 路径。port 比较用
+  effective port（显式 `:80` 与隐式 80 一致），hostname 大小写不敏感，
+  IPv6 字面量 (`[::1]:8080`) 由 `urllib.parse.urlparse` 正确处理
+- **`camera.stream_source()` 改走 HA 端代理 view 防 SSRF-via-redirect**
+  （Codex review v4，high）：v3 fix 仅在 string 层校验 daemon 返回的
+  `stream_url` 同源；但 HA stream / ffmpeg 默认 follow redirects，受损
+  daemon 可对一个看似同源的合法 URL 用 HTTP 302/307/308 redirect 把 fetch
+  指向 `http://169.254.169.254/`（AWS metadata）/ HA 内部 admin 接口 /
+  任意第三方主机，绕过 same-origin 守护。现 `camera.stream_source()` 返
+  HA 本地相对 URL `/api/dooraccess/<path_id>/stream/<session_id>.<ext>`，
+  指向新增的 `DooraccessStreamProxyView`（`view.py` 注册在 `async_setup`
+  全局）。代理 view 用 `aiohttp` `allow_redirects=False` 拉 daemon 流，
+  3xx 返 502 拒绝，2xx pipe bytes，capability 为 URL 里 16-char `path_id`
+  （与反向 push view 共用 secret，`hmac.compare_digest` 常量时间比对）。
+  daemon 返回的 `stream_url` 字段从此被忽略；`api.resolve_stream_url()`
+  保留但标记 DEPRECATED。session_id 形状校验为 UUID 8-4-4-4-12 hex 防注入
+- **`camera.stream_source()` 返绝对 URL 修 ffmpeg 解析**（Codex review v5，high）：
+  v4 fix 返相对路径 `/api/dooraccess/...` 给 HA stream 组件，但 HA stream/
+  ffmpeg pipeline 把 stream_source 作为 ffmpeg input 直接传，**ffmpeg 把
+  `/api/...` 当本地文件路径**导致 live view + snapshot fallback 全部失败，
+  代理 view 永远拉不到。现用 `homeassistant.helpers.network.get_url(
+  allow_internal=True, allow_external=False)` 解析 HA 本地 base URL（如
+  `http://127.0.0.1:8123` / `http://homeassistant.local:8123`）后拼接绝对
+  URL；解析失败 (`NoURLAvailableError` / 未配 internal_url) error log + 返
+  None（camera unavailable，安全的失败模式）。老 HA core 缺
+  `helpers.network` 时 fallback 到 `hass.config.internal_url or external_url`
+- **`camera.stream_source()` URL 解析失败时不再泄漏 daemon session**
+  （Codex review v6 #1，high）：v5 fix 把 URL 解析放在 `video_start()`
+  之后——若 `path_id` / `video_format` / `_resolve_ha_local_url()` 任一
+  失败，方法直接返 None 而**不调** `/video/stop`，导致 daemon 端 preview
+  session 一直占着视频资源等 60s TTL 自然过期，期间所有后续 preview
+  会撞 409 / 排队等待。现重排为：先验证 prerequisites（path_id、
+  video_format、HA local URL）再调 `video_start`；若 `video_start` 成功
+  但返回 malformed body（无 `session_id` 或类型错），best-effort
+  `video_stop` 立刻释放
+- **`camera._resolve_ha_local_url()` 优先 loopback 修反代/HTTPS-only 配置**
+  （Codex review v6 #2，high）：v5 fix 仅用 `get_url(allow_internal=True,
+  allow_external=False)`，但反代 + HTTPS-only / 拆分 DNS / hairpin NAT /
+  自签证书 / 没配 `internal_url` 的部署里，要么抛 `NoURLAvailableError`，
+  要么返一个**本地 ffmpeg 进程根本拉不到的 URL**（公网域名走 hairpin NAT
+  失败、自签证书 CN 不匹配等），导致 camera 看似配好但 live view +
+  snapshot 静默失败。现先尝试 `http://127.0.0.1:<hass.http.server_port>`
+  loopback URL（同主机 ffmpeg 进程必达，绕开反代/DNS/NAT）；HA HTTPS-only
+  时先 try `get_url`（可能有合法证书的 internal_url），最后退到
+  `https://127.0.0.1:<port>`（可能 ffmpeg 证书校验失败，已知限制）；老
+  HA core 没 `hass.http.server_port` 时退回 `get_url` / `internal_url`
+
+### Known limitations
+
+Codex review v7 复审揭示 1 项部署边界，**v0.3.0 暂不修，文档化记账**，v0.4 候选：
+
+- **HA `server_host` 绑定特定非 loopback IP 时 127.0.0.1 不可达**（high；review v7 #1）：
+  v6 修复用 `http://127.0.0.1:<hass.http.server_port>` loopback URL 假设 HA
+  HTTP server 绑通配（默认 `0.0.0.0`）或 loopback。**实际部署罕见但合法的反例**：
+  用户在 `configuration.yaml` 显式 `http: server_host: 192.168.1.50`（仅绑特定
+  LAN IP）→ 127.0.0.1 不在 listen 列表 → ffmpeg 拉本地 URL 失败 → camera 看似
+  配好但 live view 失败 + daemon session 等 60s TTL 才释放（leak 短窗口）。
+  HTTPS-only HA 同样：自签证书 CN ≠ 127.0.0.1 时 ffmpeg 证书校验拒。
+  **修复方向（v0.4）**：探测 `hass.http.server_host` 实际绑定地址，loopback
+  仅在 wildcard / 含 127.0.0.1 时使用；HTTPS 自签场景显式拒绝并提示用户配
+  http-only `internal_url`。
+  **影响范围**：家庭默认 HA 部署（wildcard bind + http internal_url）不触发。
+  自定义 server_host 用户需在 v0.4 修复前手动配 internal_url 走 http loopback。
+
+### 设计决策记账
+
+- v0.3.0 修复 Codex review v1-v6 共 9 项 high+medium finding（详见 ### Fixed
+  各小节）。v7 留下的 1 项是"特殊 HA HTTP 配置下边界"，留给 v0.4。
+
+### Migration
+
+- 默认 `cfg.video.forward=false` 不主动启用——单升级 HACS 不影响现有功能。
+- 用户主动开 daemon 端 `cfg.video.forward=true` + restart 后，camera entity
+  立刻进 available。
+- HomeKit 集成需用户在 HA UI 加一次 "HomeKit Bridge"（HACS 不能代配）。
+
+### 兼容性
+
+- 旧 daemon (v0.2.0) + 新 HACS (v0.3.0)：HACS 探活拿不到 `video.forward_supported`
+  字段 → camera entity unavailable，其它功能正常。
+- 新 daemon (v0.3.0) + 旧 HACS (v0.2.0)：daemon 视频 endpoint 没消费者，daemon
+  自身正常。
+- **不强制双端同步**——视频是新增功能不是表面替换（与 v0.1.5/v0.2.0 不同）。
+
 ## [0.2.0] - 2026-04-27
 
 `modernize-http-api` change（与 dooraccess-go v0.2.0 同步发布）：跟随 daemon 切换

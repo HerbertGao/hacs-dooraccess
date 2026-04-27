@@ -1,13 +1,13 @@
 {
   "domain": "dooraccess",
   "name": "DoorAccess (Anjubao)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "documentation": "https://github.com/heapcn/dooraccess",
   "issue_tracker": "https://github.com/heapcn/dooraccess/issues",
   "codeowners": ["@heapcn"],
   "config_flow": true,
   "iot_class": "local_push",
   "integration_type": "device",
-  "dependencies": ["http"],
+  "dependencies": ["http", "stream"],
   "requirements": []
 }

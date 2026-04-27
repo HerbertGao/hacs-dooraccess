@@ -36,6 +36,9 @@
     "switch": {
       "auto_unlock": {"name": "Auto unlock"},
       "auto_hangup": {"name": "Auto hangup"}
+    },
+    "camera": {
+      "outdoor": {"name": "Outdoor camera ({idx})"}
     }
   }
 }

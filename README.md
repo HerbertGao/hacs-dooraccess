@@ -10,11 +10,12 @@ Home Assistant 前端，对接 [dooraccess-go](../dooraccess-go/) 守护进程�
 |---|---|
 | 6 控制按钮 | `button.unlock`（响铃后开内门，无响铃时 unavailable）/ `button.unlock_outdoor` / `button.bye` / `button.elev_permit` / `button.elev_up` / `button.elev_down` |
 | 2 用户偏好开关 | `switch.auto_unlock`（响铃自动开内门）/ `switch.auto_hangup`（开门后自动挂断） |
-| 呼叫状态 | `binary_sensor.ring`（60 秒自动复位）+ HA event `dooraccess_ring` |
+| 呼叫状态 | `binary_sensor.ring`（60 秒自动复位，HomeKit doorbell device_class）+ HA event `dooraccess_ring` |
 | 在线状态 | `binary_sensor.online` |
+| 外机摄像头（v0.3.0）| `camera.dooraccess_outdoor_<N>`（每外机一个，HomeKit doorbell device_class，FLV stream 经 HA stream component） |
 | HA 事件总线 | `dooraccess_ring` / `_unlock` / `_bye` / `_diagnosis` / `_reload` / `_doorlink` / `_permit` / `_ack` / `_appoint`（带 entry_id + form fields）|
 
-视频转发 / RTSP / 电梯系统真实集成 / `event=permit` 实际放行 — 项目立场不实现，跟 dooraccess-go 一致。
+电梯系统真实集成 / `event=permit` 实际放行 — 项目立场不实现，跟 dooraccess-go 一致。
 
 ## 安装
 
@@ -108,6 +109,104 @@ automation:
 ```
 
 仅响铃事件触发（`button.unlock` 在无响铃时是 unavailable，HA automation 会自动跳过——双保险，避免误触发协议层 -103 silent FIN）。
+
+## 视频转发（v0.3.0）
+
+`camera.dooraccess_outdoor_<N>` 实体把外机原生视频流转发到 Home Assistant：
+
+- daemon 主动 dial 外机 `:18022` 发 req=704 start preview，外机推 RTP/H.264 到 daemon UDP 9880
+- daemon 把 H.264 NAL 重新封装成 FLV 容器，经 HTTP `/video/<session>/stream.flv` 流给 HA stream component
+- HA stream component 用 ffmpeg backend 解码 FLV → 给 Lovelace card / HomeKit / snapshot 用
+
+### 启用
+
+daemon 端 `/etc/dooraccess-go/config.yaml`：
+
+```yaml
+video:
+  forward: true     # 默认 false，主动开
+  format: "flv"     # "flv" 或 "mjpeg"，默认 flv
+```
+
+`service dooraccess-go restart` 后**必须 reload HACS 集成**（HA UI → 设置 → 设备与服务
+→ DoorAccess 卡片 → ⋮ → 重新加载）才能让 camera platform 重新评估 forward 状态。
+之后 `camera.dooraccess_outdoor_*` entity 出现且 available。
+
+关 forward (`forward: false`) → reload 后 entity 不创建，零 RAM/CPU 开销，HA UI 干净
+（v0.3.0 旧行为是 entity 创建但 unavailable，会在点击时触发 token=undefined → 403 错误；
+v0.3.1 起从 platform setup 入口直接 gate）。
+
+### Lovelace 示例
+
+```yaml
+type: picture-glance
+title: 门口
+camera_image: camera.dooraccess_outdoor_0
+camera_view: live
+entities:
+  - entity: binary_sensor.dooraccess_ring
+  - entity: button.dooraccess_unlock_outdoor
+```
+
+### ring → 自动 snapshot 推送
+
+```yaml
+automation:
+  - alias: "响铃自动 snapshot 推手机"
+    trigger:
+      - platform: event
+        event_type: dooraccess_ring
+    action:
+      - service: camera.snapshot
+        target:
+          entity_id: camera.dooraccess_outdoor_0
+        data:
+          filename: "/config/www/last_ring.jpg"
+      - service: notify.mobile_app_<your_phone>
+        data:
+          message: "门铃响了"
+          data:
+            image: "/local/last_ring.jpg"
+```
+
+### 资源约束（hAP ac lite）
+
+视频转发 RAM 增量约 5-15 MB。如撞 GOMEMLIMIT=24MiB → 上调到 32MiB（OpenWrt
+init.d env）；仍不够 → 关 forward 或换 hAP ax lite (256MB)。详见
+`dooraccess-go/CHANGELOG.md` v0.3.0。
+
+## 一键接入 HomeKit 门铃
+
+`camera.dooraccess_outdoor_<N>` (device_class=`doorbell`) +
+`binary_sensor.dooraccess_ring` (device_class=`doorbell`) 组合让 HA 内置 HomeKit
+integration 自动识别为 HomeKit Doorbell accessory。**只需一次** setup。
+
+### 步骤（5 步）
+
+1. HA UI → 设置 → 设备与服务 → 添加集成 → "HomeKit Bridge"
+2. `entity_filter` 字段填：`include_entities` 含 `camera.dooraccess_outdoor_0`（多
+   外机就全列）+ `binary_sensor.dooraccess_ring`
+3. 创建后 HA 显示 8 位 PIN code
+4. iPhone 打开"家庭"app → 添加配件 → 扫码或手输 PIN
+5. 配件类别选"门铃" → 完成
+
+之后 HACS 升级 / 删 / 重装都不影响 HomeKit 配置——HomeKit Bridge 是 HA 自身的
+config_entry，独立持久化。
+
+### HomeKit ↔ dooraccess 行为映射
+
+| HomeKit 端 | HA entity | dooraccess wire |
+|---|---|---|
+| 门铃响通知（含画面）| `binary_sensor.dooraccess_ring` (on) → camera live | daemon push `event=ring` + camera 抓帧 |
+| iOS 家庭 app 看 live | `camera.dooraccess_outdoor_0` stream | daemon `/video/<sess>/stream.flv` |
+| iOS 解锁按钮 | `button.dooraccess_unlock_outdoor` | daemon `POST /unlock` + wire 三帧 |
+
+### 限制
+
+- 不支持 HKSV (HomeKit Secure Video)：需要 hAP 端 H.264 → HEVC 真编码 + iCloud
+  上传，hAP 资源不够。v0.3.0 仅基础 HomeKit Doorbell。
+- snapshot 路径走 HA ffmpeg 抓帧（daemon `/snapshot.jpg` 永远 503，因 hAP CPU
+  无法 H.264 → JPEG 解码）；首帧延迟 ~1s。
 
 ## v0.1 → v0.1.5 升级
 

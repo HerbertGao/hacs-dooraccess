@@ -36,6 +36,9 @@
     "switch": {
       "auto_unlock": {"name": "自动开门"},
       "auto_hangup": {"name": "自动挂断"}
+    },
+    "camera": {
+      "outdoor": {"name": "外机摄像头 ({idx})"}
     }
   }
 }
