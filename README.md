@@ -1,0 +1,121 @@
+# DoorAccess (Anjubao) — HACS Custom Component
+
+Home Assistant 前端，对接 [dooraccess-go](../dooraccess-go/) 守护进程（安居宝可视门禁专用）。
+
+不与 [xswxm/doorlink](https://github.com/xswxm/doorlink) 的 HACS 插件兼容——它做了设备级鉴权/绑定，无法指向我们的 IP。本插件**只**配 dooraccess-go。
+
+## 范围
+
+| 功能 | 实体 |
+|---|---|
+| 5 控制按钮 | `button.unlock` (响铃后开内门) / `button.unlock_outdoor` / `button.bye` / `button.elev_permit` / `button.elev_up` / `button.elev_down` |
+| 门铃事件 | `binary_sensor.ring`（瞬时，5 秒自动复位）+ HA event `dooraccess_ring` |
+| 在线状态 | `binary_sensor.online` |
+| HA 事件总线 | `dooraccess_ring` / `_unlock` / `_bye` / `_diagnosis` / `_reload` / `_doorlink` / `_permit` / `_ack` / `_appoint`（带 entry_id + form fields）|
+
+视频转发 / RTSP / 电梯系统真实集成 / `event=permit` 实际放行 — 项目立场不实现，跟 dooraccess-go 一致。
+
+## 安装
+
+### 方式 A：HACS 自定义仓库（推荐）
+
+1. HACS → 集成 → 右上角 ⋮ → 自定义仓库
+2. 仓库地址填本仓库的 git URL，类别选 **Integration**
+3. 在 HACS 列表里安装 "DoorAccess (Anjubao)"
+4. 重启 HA
+
+### 方式 B：手动复制
+
+把 `custom_components/dooraccess/` 整个目录复制到 HA 的 `<config>/custom_components/` 下，重启 HA。
+
+## 配置
+
+**纯本地应用**——HA 这边只填 Host，token 由集成自动创建并通过握手注入守护端，**用户不需要手动同步密钥**。
+
+### dooraccess-go 守护端
+
+`/etc/dooraccess-go/config.yaml` 里 `hass.ipaddr` 填 HA 的 IP；`hass.token` **可留空**（集成握手时会注入到 state.yaml 覆盖）：
+
+```yaml
+hass:
+  ipaddr: "<HA 主机 IP>"
+  port: 8123
+  token: ""    # 可选 fallback；HACS 握手会写到 state.yaml
+```
+
+如果 hass.token 已经有值，HACS 握手注入的会**覆盖** state.yaml 里的，下次重启 daemon 优先读 state；要"重置"成 config.yaml 的值，删 `/var/lib/dooraccess-go/state.yaml` 即可。
+
+### HA 这边
+
+1. 设置 → 设备与服务 → 添加集成 → 搜索 "DoorAccess"
+2. 填表：
+   - **Daemon IP**：dooraccess-go 主机的 IP（例 `192.168.2.89`）
+   - **Daemon HTTP port**：默认 `8080`
+   - **Display name**：随意（默认 "DoorAccess"）
+3. 提交。集成会：
+   - GET /config 探活 + 校验 brand=anjubao
+   - 给当前 owner 用户**自动创建一个长期访问令牌**（10 年有效）
+   - POST `event=doorlink&data={"api":"/api/dooraccess/<id>", "token":"<LLT>"}` 给守护端，daemon 写到 state.yaml
+   - 之后 daemon 每次反向 push 会用这个 LLT，HA 自己鉴权
+
+集成被删除时会自动 revoke 这个 LLT。
+
+## 工作原理
+
+```
+HA UI/automation
+   │  按按钮
+   ▼
+[HACS dooraccess]──POST http://daemon:8080/  event=unlock&from=…&to=…
+   │              （纯本地，无认证，跟项目立场 §13.4 一致）
+   │
+   │              [dooraccess-go daemon]
+   │
+   ┌──────────────────────────────────┘
+   │   反向 push（响铃 / unlock / 启动诊断 / reload）
+   │   POST http://ha:8123/api/dooraccess/<random_path_id>
+   │   Authorization: Bearer <HA-LLT>   ← 集成握手时塞给 daemon 的
+   ▼
+[HACS view] requires_auth=True → HA 标准鉴权 → 触发 event bus + 更新 sensor
+```
+
+`api_path`（`/api/dooraccess/<random_id>`）在 HA 这边集成创建时随机生成，由 HACS 通过 `event=doorlink` 握手 POST 给守护端，守护端写入 `state.yaml` 持久化，后续重启都用这个 path push。
+
+## 自动化示例
+
+响铃后等 2 秒再开内门：
+
+```yaml
+automation:
+  - alias: "门铃后开内门"
+    trigger:
+      - platform: event
+        event_type: dooraccess_ring
+    action:
+      - delay: "00:00:02"
+      - service: button.press
+        target:
+          entity_id: button.dooraccess_unlock
+```
+
+## 与 xswxm/doorlink 共存
+
+不要同时启用两个集成——它们都监听 push 但路径不同（`/api/doorlink/...` vs `/api/dooraccess/...`），但 dooraccess-go 一次只能 push 到一个 URL（state.yaml 里只存一个）。如果你之前装了 xswxm/doorlink，先在 HA 里**删除**那个集成再装本集成。
+
+## 已知限制
+
+- 没做 options_flow（改 token / 改 IP 需要删除集成重添）
+- 没做 device 重命名（用集成的 Display name 字段）
+- ring sensor 5 秒自动复位是写死的（如需改成手动复位，编辑 `const.py:RING_AUTO_CLEAR_SECONDS = 0`）
+- `event=permit/ack` 集成里发送但守护端固定返 -8（项目立场，不实现电梯真实放行）
+
+## 调试
+
+- 看集成自身日志：HA → 设置 → 系统 → 日志 → 过滤 `dooraccess`
+- 看守护端日志：`ssh root@<daemon-ip> 'logread -e dooraccess-go -f'`
+- 验证握手：守护端 `cat /var/lib/dooraccess-go/state.yaml` 应该看到 `hass_api: /api/dooraccess/...` 和 `hass_token: <LLT 值>` 两行
+- 验证 push 收到：HA 日志应有 `dooraccess push: ring {...}` 行
+
+## 许可
+
+MIT
