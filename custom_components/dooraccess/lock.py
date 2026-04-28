@@ -1,16 +1,26 @@
-"""DoorAccess lock entity (v0.3.1 unlock-as-lock-entity).
+"""DoorAccess lock entity (v0.3.1 unlock-as-lock-entity；v0.3.2 transient state fix).
 
 替代 v0.3.0 的 `button.unlock`（室内机开门）+ `button.unlock_outdoor`（室外机开门）。
 合二为一作 1 个 `lock.dooraccess_unlock` entity（"门禁" / "Door access"）。
 
-行为模型（design.md 决策 1+2+4）：
-  - `_attr_is_locked = True` 永远（电控锁瞬时开门后立即复位的物理事实）
+行为模型（v0.3.2 fix-hacs-lock-entity-state-stuck-unlocking）：
+
+  - Momentary unlock：默认 `_attr_is_locked = True`；wire 成功后 transient 翻转
+    unlocked → MOMENTARY_UNLOCK_SECONDS（2s）→ locked。这是 HA 标准 momentary
+    lock 模式（社区 August / Wyze / ZHA momentary 同模式），让 HomeKit Lock
+    Mechanism Service 的 lockCurrentState 实际更新到 UNSECURED 再回 SECURED，
+    Lock tile 才能退出 "正在解锁" transit 视觉状态。
+  - v0.3.1 设计假设「`_attr_is_locked = True` 永远，HomeKit 自动 snap 回 locked」
+    实测错——HA → HomeKit bridge 不会自动 snap，必须实际更新 lockCurrentState。
+  - 两条 unlock 路径共享同一 transient 触发机制（dispatcher signal
+    `SIGNAL_UNLOCK_TRANSIENT_<entry_id>`）：
+      1. `lock.async_unlock`（HA service call / HomeKit 手动 tile）wire 成功后 dispatch
+      2. `switch.DooraccessAutoUnlockSwitch._on_ring`（auto_unlock 监听 ring 自动）wire 成功后 dispatch
   - `async_unlock` fallback chain 选 `to=`：
       `entry_data["last_ring_from"]`（响铃 60s 窗口内）> `cfg.stations[0]`
-  - wire 成功 lock state 不变；HomeKit 看到 unlock 命令成功后 snap 回 locked
   - wire 失败或无目标 → raise HomeAssistantError；HA service caller / HomeKit
     看到失败状态（v0.3.1 review fix #1：之前吞 Exception 让 HomeKit 误以为
-    开门成功）
+    开门成功）。失败路径**不**触发 transient（lock state 保持 locked）。
   - `unique_id = f"{entry_id}_unlock"` 与 v0.3.0 button.unlock 同名，但因 HA
     entity_registry key 是 `(domain, platform, unique_id)`，cross-domain 不会
     自动迁移——v0.3.1 不实现迁移逻辑，旧 button.dooraccess_unlock /
@@ -28,16 +38,26 @@ from typing import Any
 
 from homeassistant.components.lock import LockEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.dispatcher import (
+    async_dispatcher_connect,
+    async_dispatcher_send,
+)
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_call_later
 
 from .api import DooraccessAPI
 from .button import _check_unlock_response, _maybe_schedule_auto_hangup
-from .const import DOMAIN
+from .const import DOMAIN, SIGNAL_UNLOCK_TRANSIENT
 
 _LOGGER = logging.getLogger(__name__)
+
+# Momentary unlock window. 电控锁瞬时开门 < 1s；2s 给 HomeKit Lock tile +
+# Lovelace UI 充足时间显示 unlocked 后 snap 回 locked。硬编码不暴露给用户配
+# （design.md 决策 2：电控锁物理参数不该是 HACS 决策层）。
+MOMENTARY_UNLOCK_SECONDS = 2.0
 
 
 async def async_setup_entry(
@@ -64,7 +84,7 @@ async def async_setup_entry(
 
 
 class DooraccessUnlockLock(LockEntity):
-    """Single 「门禁」 lock entity. Permanently is_locked=True; momentary unlock."""
+    """Single 「门禁」 lock entity. Momentary unlock: transient unlocked 2s → locked."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
@@ -83,6 +103,7 @@ class DooraccessUnlockLock(LockEntity):
         self._monitor = monitor
         self._outdoor_default = outdoor_default
         self._attr_unique_id = f"{entry_id}_unlock"
+        self._restore_unsub: Any = None
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -93,8 +114,49 @@ class DooraccessUnlockLock(LockEntity):
             model="dooraccess-go replica",
         )
 
+    async def async_added_to_hass(self) -> None:
+        # 订阅两条 unlock 路径共享的 transient 触发 signal。
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                f"{SIGNAL_UNLOCK_TRANSIENT}_{self._entry_id}",
+                self._on_transient,
+            )
+        )
+
+    async def async_will_remove_from_hass(self) -> None:
+        # entity unload 时若有 pending restore timer 必须 cancel 防 leak
+        # （否则 timer fire 时 self 已经 detached，async_write_ha_state 会触发
+        # framework warning，且持有 self 引用阻止 GC 直到 timer fire）。
+        if self._restore_unsub is not None:
+            self._restore_unsub()
+            self._restore_unsub = None
+
+    @callback
+    def _on_transient(self) -> None:
+        """Trigger transient unlocked → MOMENTARY_UNLOCK_SECONDS → locked.
+
+        两个 producer：lock.async_unlock + switch._on_ring。重复 dispatch
+        （momentary 窗口内）会 cancel 旧 timer 重新 schedule，最终只一次 restore。
+        """
+        # 重入：cancel 旧 timer（若有），再 schedule 新的。
+        if self._restore_unsub is not None:
+            self._restore_unsub()
+            self._restore_unsub = None
+        self._attr_is_locked = False
+        self.async_write_ha_state()
+        self._restore_unsub = async_call_later(
+            self.hass, MOMENTARY_UNLOCK_SECONDS, self._restore_locked
+        )
+
+    @callback
+    def _restore_locked(self, _now: Any) -> None:
+        self._restore_unsub = None
+        self._attr_is_locked = True
+        self.async_write_ha_state()
+
     async def async_unlock(self, **kwargs: Any) -> None:
-        """Trigger door unlock. Permanently is_locked=True semantically.
+        """Trigger door unlock; on success dispatch transient signal.
 
         Fallback chain for `to=` parameter:
           1. `entry_data["last_ring_from"]` (60s ring window)
@@ -110,7 +172,9 @@ class DooraccessUnlockLock(LockEntity):
             review v3 fix：之前仅 catch 异常，HTTP 200 + 非零 result 被当作成功
             让 HomeKit Lock tile 误显示开门成功
 
-        wire 成功时 lock state 不变（HomeKit 看 unlock command 完成即 snap 回 locked）。
+        wire 成功后 dispatch SIGNAL_UNLOCK_TRANSIENT_<entry_id>，entity
+        `_on_transient` 回调统一执行 unlocked → 2s → locked transient 翻转
+        （v0.3.2 fix）。失败路径**不**触发 transient——lock state 保持 locked。
         """
         d = self.hass.data.get(DOMAIN, {}).get(self._entry_id, {})
         last_ring = d.get("last_ring_from") or ""
@@ -147,4 +211,8 @@ class DooraccessUnlockLock(LockEntity):
         _maybe_schedule_auto_hangup(
             self.hass, self._entry_id, self._api, self._monitor, resp
         )
-        # is_locked 保持 True；HomeKit 看 unlock command 成功后 snap 回 locked
+        # v0.3.2：wire 成功后通知 lock entity 自身（同一 instance 也订阅了 signal）
+        # 触发 transient 翻转。auto_unlock 路径走同一 signal。
+        async_dispatcher_send(
+            self.hass, f"{SIGNAL_UNLOCK_TRANSIENT}_{self._entry_id}"
+        )
