@@ -43,6 +43,7 @@ EVENT_MAP = {
 
 # Dispatcher signals (entity-internal)
 SIGNAL_STATE_UPDATE = f"{DOMAIN}_state_update"
+SIGNAL_UNLOCK_TRANSIENT = f"{DOMAIN}_unlock_transient"
 
 # Auto-clear ring sensor + last_ring_from cache N seconds after last ring push.
 # v0.1.5: 5 → 60 to align with daemon ring window (人类反应时间足够 + 与原 daemon

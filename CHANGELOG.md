@@ -4,6 +4,56 @@ hacs-dooraccess 版本变更记录。
 
 格式：[Keep a Changelog](https://keepachangelog.com)。
 
+## [0.3.2] - Unreleased
+
+v0.3.1 unlock-as-lock-entity 实测修复（HomeKit Lock tile 卡 "正在解锁"）。
+daemon 端零代码改动；纯 HACS 修复。
+
+### Fixed
+
+- **`lock.dooraccess_unlock` HomeKit Lock tile 不再卡"正在解锁"**（change
+  `fix-hacs-lock-entity-state-stuck-unlocking`）：v0.3.1 设计假设「`_attr_is_locked
+  = True` 永远，HomeKit 看 unlock 命令完成即 snap 回 locked」实测错——HA →
+  HomeKit bridge **不会自动 snap**，必须实际更新 `lockCurrentState`
+  characteristic 才能让 Lock Mechanism Service tile 退出 transit 视觉状态。
+  v0.3.2 改为 HA 标准 momentary lock 模式：unlock 成功后 transient 翻转
+  `is_locked = False` + `async_write_ha_state()` → 2s 后 `is_locked = True`
+  + `async_write_ha_state()`。HomeKit Lock tile 显示 "Unlocked" 1-2 秒后
+  snap 回 "Locked"；HA Lovelace UI lock card 同步翻转；HA `state ==
+  'unlocked'` automation trigger 现在能正确触发（之前 state 始终 'locked'）。
+- **auto_unlock 路径（响铃自动开门）现在也触发 lock entity transient 翻转**：
+  v0.1.5 decouple-automation 把 `switch.DooraccessAutoUnlockSwitch._on_ring`
+  做成绕过 `lock.async_unlock` 直接调 `api.unlock()`——导致 ring 触发的自动
+  开门，HomeKit Lock tile + Lovelace 完全看不到反映（用户不会主动报告，因为
+  auto 路径无前台交互）。v0.3.2 通过 dispatcher signal `SIGNAL_UNLOCK_TRANSIENT`
+  让两条 unlock 路径共享同一 transient 触发机制，行为完全一致。
+
+### Changed
+
+- **lock.py 行为模型 doc comment 全面修正**：清理 5 处 v0.3.1 错误描述
+  （"`_attr_is_locked = True` 永远 / HomeKit 自动 snap 回 locked"），改成
+  正确的 transient 翻转说明 + 经验教训（design.md 上下文段：未来
+  lock-like entity 必须先读 HA homekit type_locks 验证 mapping）。
+
+### Migration（v0.3.1 → v0.3.2）
+
+- HACS UI 自动检查更新（或手动 git pull main）→ 升级。
+- HA 重启 / reload integration 后即生效。
+- daemon 端**不需要**重新部署（API 完全不变；v0.4.x daemon 任何版本兼容）。
+- 行为变化对用户：
+  - HomeKit Lock tile：unlock 后正确显示 "Unlocked" 1-2 秒 → snap 回 "Locked"（之前卡"正在解锁"无限期）
+  - HA Lovelace lock card：实时显示状态翻转（之前一直 "Locked"）
+  - HA automation 监听 `state == 'unlocked'`：现在能触发（之前 state 始终 'locked'，此类 automation 失效）
+
+### Tests
+
+无新增 pytest 单测（HACS 仓暂无 pytest 框架；与 v0.3.1 一致策略）。覆盖方式：
+- HA 实测：手动 unlock 路径 / auto_unlock 路径 / Lovelace 同步 / Developer
+  Tools state / 重复触发不卡死
+- codex:rescue review：dispatcher signal 多 producer race condition 静态分析
+
+未来若搭建 HACS pytest framework 走单独 change（`add-hacs-pytest-framework`）。
+
 ## [0.3.1] - Unreleased
 
 v0.3.0 实测发现的 polish + UX 修复 bundle。daemon 端零代码改动；

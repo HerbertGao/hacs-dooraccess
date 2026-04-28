@@ -8,7 +8,7 @@ Home Assistant 前端，对接 [dooraccess-go](../dooraccess-go/) 守护进程�
 
 | 功能 | 实体 |
 |---|---|
-| 1 门禁锁 (v0.3.1) | `lock.dooraccess_unlock`（"门禁"，HomeKit Lock Mechanism；async_unlock 优先用响铃外机，否则 cfg.stations[0]）|
+| 1 门禁锁 (v0.3.1) | `lock.dooraccess_unlock`（"门禁"，HomeKit Lock Mechanism；async_unlock 优先用响铃外机，否则 cfg.stations[0]；v0.3.2 momentary 模式：unlock 成功后 state 翻 `unlocked` → 2s → `locked`，匹配电控锁瞬时开门 + 让 HomeKit Lock tile 退出 "正在解锁" transit） |
 | 4 控制按钮 | `button.bye` / `button.elev_permit` / `button.elev_up` / `button.elev_down`（v0.3.1 起 `button.unlock` 与 `button.unlock_outdoor` 合并到上面的 lock entity） |
 | 2 用户偏好开关 | `switch.auto_unlock`（响铃自动开内门）/ `switch.auto_hangup`（开门后自动挂断） |
 | 呼叫状态 | `binary_sensor.ring`（60 秒自动复位，HomeKit doorbell device_class）+ HA event `dooraccess_ring` |

@@ -22,11 +22,12 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .api import DooraccessAPI
-from .const import DOMAIN, EVENT_RING
+from .const import DOMAIN, EVENT_RING, SIGNAL_UNLOCK_TRANSIENT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -149,6 +150,13 @@ class DooraccessAutoUnlockSwitch(_BaseSwitch):
             )
             return
         _LOGGER.info("dooraccess auto_unlock: unlock(%s) -> %s", from_uri, resp)
+        # v0.3.2 fix-hacs-lock-entity-state-stuck-unlocking：auto_unlock 路径
+        # 必须 dispatch SIGNAL_UNLOCK_TRANSIENT 让 lock entity transient 翻转
+        # （否则 HomeKit Lock tile + Lovelace 看不到 ring 自动开门的反映）。
+        # 与 lock.async_unlock 路径共享同一 signal handler。
+        async_dispatcher_send(
+            self.hass, f"{SIGNAL_UNLOCK_TRANSIENT}_{self._entry_id}"
+        )
         # auto_hangup 钩子由 button._maybe_schedule_auto_hangup 处理 button 路径，
         # auto_unlock 路径同样需要 schedule bye 如果 hangup switch 也开。
         d = self.hass.data.get(DOMAIN, {}).get(self._entry_id, {})

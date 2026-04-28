@@ -1,7 +1,7 @@
 {
   "domain": "dooraccess",
   "name": "DoorAccess (Anjubao)",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "documentation": "https://github.com/heapcn/dooraccess",
   "issue_tracker": "https://github.com/heapcn/dooraccess/issues",
   "codeowners": ["@heapcn"],
