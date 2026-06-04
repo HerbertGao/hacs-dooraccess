@@ -180,6 +180,34 @@ class DooraccessAPI:
     async def bye(self, sip_from: str) -> dict:
         return await self._post_json("/bye", {"from": sip_from})
 
+    # === Automation flag control plane (formalize-daemon-auto-unlock) ===
+
+    async def auto_unlock(self, on: bool) -> dict:
+        """POST /auto_unlock — toggle daemon ring-triggered self-unlock flag.
+
+        daemon is the single source of truth: it persists the flag to
+        /etc/dooraccess-go/automation.state and executes self-unlock itself.
+        Returns {"result": 0, "auto_unlock": <bool>}.
+        """
+        return await self._post_json("/auto_unlock", {"on": on})
+
+    async def auto_hangup(self, on: bool) -> dict:
+        """POST /auto_hangup — toggle daemon auto-hangup flag.
+
+        Returns {"result": 0, "auto_hangup": <bool>}.
+        """
+        return await self._post_json("/auto_hangup", {"on": on})
+
+    async def get_automation(self) -> dict:
+        """GET /automation — read both daemon automation flags in one call.
+
+        Uses a dedicated path (NOT GET /auto_unlock, which would collide with
+        the POST /auto_unlock path → httpx mux panic; NOT GET /info, whose body
+        is rendered from cfg-only and can't see runtime state). Returns real
+        JSON bools: {"result": 0, "auto_unlock": <bool>, "auto_hangup": <bool>}.
+        """
+        return await self._get_json("/automation")
+
     async def permit(self, sip_from: str, sip_to: str) -> dict:
         """POST /permit — 电梯放行；daemon 固定返 -8（项目立场不实现）。"""
         return await self._post_json("/permit", {"from": sip_from, "to": sip_to})

@@ -4,6 +4,26 @@ hacs-dooraccess 版本变更记录。
 
 格式：[Keep a Changelog](https://keepachangelog.com)。
 
+## [0.4.0] - 2026-06-05 — formalize-daemon-auto-unlock（Stage 2，switch 重写为遥控器）
+
+**BREAKING**：`switch.dooraccess_auto_unlock` / `auto_hangup` 从「HACS 自己监听 ring 开锁 / schedule bye」**重写为 daemon flag 的遥控器**——daemon 成为自开锁/挂断的单一真相源（SoT）。**须与 dooraccess-go v0.10.0 协同部署**：daemon 新 + HACS 旧（仍 `_on_ring`）过渡窗会双触发（外机二次 unlock 行为未定义），部署前确认 HACS 更新版就绪。
+
+### Changed (BREAKING)
+
+- **`switch.py` 完全重写为遥控器**：删 `_on_ring` 自开锁 + ring listener 注册 + `RestoreEntity` 自存；`async_turn_on/off` 改调 `api.auto_unlock(on)` / `api.auto_hangup(on)`（`POST /auto_unlock`/`/auto_hangup`）；`async_added_to_hass` GET 独立 path `/automation` 反映 daemon 真值（daemon SoT，非自存）。**双触发由代码消除**（执行只剩 daemon 一处）。
+- **`button.py` 删 `_maybe_schedule_auto_hangup` / `_safe_bye`**（hangup 改 daemon 外机目标 req=708 驱动）；`lock.py` 删手动 unlock 成功后的 HACS-side hangup schedule（保留 `_check_unlock_response`）。
+
+### Added
+
+- **`api.py`**：`auto_unlock(on)` / `auto_hangup(on)`（POST，复用 `_post_json` → aiohttp `json=` 自动带 `application/json` Content-Type，匹配 daemon `requireJSONContentType`）+ `get_automation()`（GET 独立 path `/automation`，返两 JSON bool；**不**用 `/info`、**不**用同 path `GET /auto_unlock`——后者会撞 daemon httpx mux）。
+- **`const.py` 新增 `EVENT_AUTOMATION_STATE` + `EVENT_MAP["automation_state"]`**（automation_state 是全新 daemon event，不加则 `view.py` 的 `EVENT_MAP.get()` gate 在分支前静默丢弃，收敛失效）+ `SIGNAL_AUTOMATION_STATE`。
+- **`view.py`**：`event=unlock` → dispatch `SIGNAL_UNLOCK_TRANSIENT`（self-unlock 回灌翻 lock tile，**invariant：只翻 tile 不再调 unlock API**）；`event=automation_state` → dispatch `SIGNAL_AUTOMATION_STATE`，**push string 字段经 `== "true"` 显式转 bool**（避 `bool("false") == True` 陷阱；GET `/automation` 返真 JSON bool 直用——两路径类型不对称）。
+- **switch 可用性（push-latch 收敛模型，无轮询）**：GET 失败 → `_attr_available=False`（unavailable，禁 assume off/on）；收敛口 ① daemon 重启收 `event=automation_state` push、② 任意后续 push 经 `SIGNAL_STATE_UPDATE` 回调 re-GET、③ reload。纯热恢复（daemon 未重启无 push）维持 unavailable 至下次 push/reload（已接受安全侧局限——flag 未变门禁行为正确）。
+
+### Preserved
+
+- `lock.async_unlock` 手动失败路径仍 raise `HomeAssistantError` + 保持 locked + 不 dispatch transient（回归不破）；`last_ring_from` 手动 unlock fallback chain 不动。
+
 ## [0.3.2] - Unreleased
 
 v0.3.1 unlock-as-lock-entity 实测修复（HomeKit Lock tile 卡 "正在解锁"）。

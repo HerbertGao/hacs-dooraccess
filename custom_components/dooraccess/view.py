@@ -48,7 +48,9 @@ from .const import (
     DOMAIN,
     EVENT_MAP,
     RING_AUTO_CLEAR_SECONDS,
+    SIGNAL_AUTOMATION_STATE,
     SIGNAL_STATE_UPDATE,
+    SIGNAL_UNLOCK_TRANSIENT,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -107,6 +109,29 @@ class DooraccessPushView(HomeAssistantView):
                 # 60s 后自动清空（与 ring sensor TTL 对齐），60s 内再次 ring 重置 timer。
                 data["last_ring_from"] = fields.get("from", "")
                 _schedule_ring_clear(self.hass, self.entry_id)
+
+        # formalize-daemon-auto-unlock: daemon self-unlock 成功后回灌 event=unlock，
+        # HACS lock tile 走与手动 unlock 同一 transient 翻转机制（unlocked 1-2s →
+        # locked）。invariant：收 event=unlock **只**翻 tile，**禁**再调任何 unlock
+        # API（self-unlock 已在 daemon 完成；HACS 无自发 unlock 路径）。
+        if event == "unlock":
+            async_dispatcher_send(
+                self.hass, f"{SIGNAL_UNLOCK_TRANSIENT}_{self.entry_id}"
+            )
+
+        # formalize-daemon-auto-unlock: daemon 静默重启后 push 当前 flag，HACS
+        # switch 据此收敛到 daemon SoT。**类型契约**：push 字段是 string
+        # "true"/"false"（map[string]string 编码），必须 `== "true"` 显式转 bool，
+        # 禁 `bool(fields["auto_unlock"])`（`bool("false") == True` 陷阱）。
+        if event == "automation_state":
+            async_dispatcher_send(
+                self.hass,
+                f"{SIGNAL_AUTOMATION_STATE}_{self.entry_id}",
+                {
+                    "auto_unlock": str(fields.get("auto_unlock", "")).lower() == "true",
+                    "auto_hangup": str(fields.get("auto_hangup", "")).lower() == "true",
+                },
+            )
 
         async_dispatcher_send(self.hass, f"{SIGNAL_STATE_UPDATE}_{self.entry_id}")
         self.hass.bus.async_fire(
