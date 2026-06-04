@@ -7,8 +7,11 @@ v0.3.1 unlock-as-lock-entity: `button.unlock` + `button.unlock_outdoor` 删除�
   - `elev_permit` 电梯放行
   - `elev_up` / `elev_down` 呼梯
 
-`_maybe_schedule_auto_hangup` helper 留在本文件（lock.py 也 import 用）；
-删除的话需要单独 helper 模块，复杂度不必要。
+`_check_unlock_response` helper 留在本文件（lock.py 也 import 用）。
+
+formalize-daemon-auto-unlock (v0.10.0)：`_maybe_schedule_auto_hangup` 已删除——
+auto-hangup 改由 daemon 驱动（self-unlock 成功后 daemon 自发外机目标 req=708），
+HACS 不再在 unlock 成功后 schedule bye。
 """
 from __future__ import annotations
 
@@ -16,13 +19,12 @@ import logging
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.event import async_call_later
 
 from .api import DooraccessAPI
-from .const import AUTO_HANGUP_DELAY_SECONDS, DOMAIN
+from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -119,9 +121,10 @@ def _check_unlock_response(resp: object) -> tuple[bool, str | None]:
     v0.3.1 review v3+v4: daemon returns HTTP 200 + JSON `{"result": int}`; non-zero
     result is business-level failure (silent FIN / state machine refused / protocol
     error / wire timeout / unsupported / outdoor offline 等). Callers should treat
-    as failure: service-call paths (lock.async_unlock) raise HomeAssistantError so
-    HA caller / HomeKit Lock tile see failure; fire-and-forget paths
-    (switch._on_ring) log ERROR for user visibility.
+    as failure: the service-call path (lock.async_unlock) raises HomeAssistantError so
+    HA caller / HomeKit Lock tile see failure. (formalize-daemon-auto-unlock: the
+    former fire-and-forget switch._on_ring path was removed — self-unlock now runs in
+    the daemon; this helper is used only by lock.async_unlock.)
     """
     if not isinstance(resp, dict):
         return False, f"non-dict response: {resp!r}"
@@ -129,44 +132,3 @@ def _check_unlock_response(resp: object) -> tuple[bool, str | None]:
     if result != 0:
         return False, f"result={result}, body={resp}"
     return True, None
-
-
-def _maybe_schedule_auto_hangup(
-    hass: HomeAssistant,
-    entry_id: str,
-    api: DooraccessAPI,
-    monitor: str,
-    unlock_resp,
-) -> None:
-    """If auto_hangup switch is on AND unlock succeeded, schedule a bye after AUTO_HANGUP_DELAY_SECONDS.
-
-    `unlock_resp` is the daemon's HTTP body (string or dict); success criterion is loose
-    because v0.1.6 daemon returns numeric "0" string and v0.1.5 daemon returns "操作成功".
-    Conservative: skip auto-hangup unless we can confirm result==0 / 成功 keyword.
-    """
-    d = hass.data.get(DOMAIN, {}).get(entry_id, {})
-    if not d.get("auto_hangup_on"):
-        return
-
-    # 解析 unlock_resp 判断成功 —— 保守：未识别格式时不触发（避免误挂）
-    success = False
-    if isinstance(unlock_resp, dict):
-        success = unlock_resp.get("result") == 0
-    elif isinstance(unlock_resp, str):
-        success = unlock_resp.strip() in ("0", "操作成功")
-    if not success:
-        return
-
-    @callback
-    def _do_bye(_now) -> None:
-        hass.async_create_task(_safe_bye(api, monitor))
-
-    async_call_later(hass, AUTO_HANGUP_DELAY_SECONDS, _do_bye)
-
-
-async def _safe_bye(api: DooraccessAPI, monitor: str) -> None:
-    try:
-        await api.bye(monitor)
-        _LOGGER.info("dooraccess auto_hangup: bye sent")
-    except Exception as exc:  # noqa: BLE001
-        _LOGGER.warning("dooraccess auto_hangup: bye failed: %s", exc)

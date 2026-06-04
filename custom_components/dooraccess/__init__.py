@@ -115,9 +115,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # v0.1.5 decouple-automation: 缓存最近一次响铃的外机 URI（60s TTL）。
         # 室内机开门按钮 available property 看这个；空 = 按钮 unavailable。
         "last_ring_from": "",
-        # auto_hangup switch 状态镜像（switch entity 切换时同步），button.async_press 读它
-        # 决定 unlock 成功后是否 schedule bye。
-        "auto_hangup_on": False,
         # v0.3.0 add-video-forward：camera platform 用
         "video_forward_supported": video_forward_supported,
         "video_format": video_format,

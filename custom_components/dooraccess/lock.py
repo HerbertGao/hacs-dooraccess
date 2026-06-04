@@ -15,7 +15,9 @@
   - 两条 unlock 路径共享同一 transient 触发机制（dispatcher signal
     `SIGNAL_UNLOCK_TRANSIENT_<entry_id>`）：
       1. `lock.async_unlock`（HA service call / HomeKit 手动 tile）wire 成功后 dispatch
-      2. `switch.DooraccessAutoUnlockSwitch._on_ring`（auto_unlock 监听 ring 自动）wire 成功后 dispatch
+      2. daemon self-unlock 成功后回灌的 `event=unlock` push，`view.py` 收到后
+         dispatch（formalize-daemon-auto-unlock v0.10.0；取代旧
+         `switch.DooraccessAutoUnlockSwitch._on_ring` 路径，该路径已删除）
   - `async_unlock` fallback chain 选 `to=`：
       `entry_data["last_ring_from"]`（响铃 60s 窗口内）> `cfg.stations[0]`
   - wire 失败或无目标 → raise HomeAssistantError；HA service caller / HomeKit
@@ -49,7 +51,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 
 from .api import DooraccessAPI
-from .button import _check_unlock_response, _maybe_schedule_auto_hangup
+from .button import _check_unlock_response
 from .const import DOMAIN, SIGNAL_UNLOCK_TRANSIENT
 
 _LOGGER = logging.getLogger(__name__)
@@ -136,8 +138,8 @@ class DooraccessUnlockLock(LockEntity):
     def _on_transient(self) -> None:
         """Trigger transient unlocked → MOMENTARY_UNLOCK_SECONDS → locked.
 
-        两个 producer：lock.async_unlock + switch._on_ring。重复 dispatch
-        （momentary 窗口内）会 cancel 旧 timer 重新 schedule，最终只一次 restore。
+        两个 producer：lock.async_unlock + view.py 收 daemon event=unlock。重复
+        dispatch（momentary 窗口内）会 cancel 旧 timer 重新 schedule，最终只一次 restore。
         """
         # 重入：cancel 旧 timer（若有），再 schedule 新的。
         if self._restore_unsub is not None:
@@ -208,9 +210,9 @@ class DooraccessUnlockLock(LockEntity):
             target,
             "ring" if last_ring else "default",
         )
-        _maybe_schedule_auto_hangup(
-            self.hass, self._entry_id, self._api, self._monitor, resp
-        )
+        # formalize-daemon-auto-unlock (v0.10.0)：auto-hangup 改由 daemon 驱动
+        # （self-unlock 成功后 daemon 自发外机目标 req=708），HACS 不再在手动
+        # unlock 成功后 schedule bye。
         # v0.3.2：wire 成功后通知 lock entity 自身（同一 instance 也订阅了 signal）
         # 触发 transient 翻转。auto_unlock 路径走同一 signal。
         async_dispatcher_send(
