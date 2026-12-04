@@ -59,8 +59,8 @@ class DooraccessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         errors["base"] = "cannot_connect"
                     else:
                         info = await resp.json(content_type=None)
-                        # dooraccess-rs reports daemon "dooraccess-go" for wire compatibility
-                        if info.get("daemon") != "dooraccess-go":
+                        # 校验 daemon 身份字段（须为 dooraccess-rs；防误连其它本地 HTTP 服务）
+                        if info.get("daemon") != "dooraccess-rs":
                             errors["base"] = "wrong_daemon"
             except Exception as exc:  # noqa: BLE001
                 _LOGGER.warning("config_flow probe failed: %s", exc)
