@@ -2,8 +2,6 @@
 
 [HACS](https://hacs.xyz/) 自定义集成，作为 Home Assistant 前端，对接自建安居宝可视门禁守护进程 **[dooraccess-rs](https://github.com/HerbertGao/dooraccess-rs)**（Rust，运行于 OpenWrt 等网关设备）。
 
-不支持 [xswxm/doorlink](https://github.com/xswxm/doorlink) 的设备绑定模型；请与 dooraccess-rs 配套使用。
-
 ## 要求
 
 - Home Assistant **2024.1+**（见 `hacs.json`）
