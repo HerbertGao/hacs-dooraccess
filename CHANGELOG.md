@@ -6,7 +6,7 @@ hacs-dooraccess 版本变更记录。
 
 ## [0.4.0] - 2026-06-05 — formalize-daemon-auto-unlock（Stage 2，switch 重写为遥控器）
 
-**BREAKING**：`switch.dooraccess_auto_unlock` / `auto_hangup` 从「HACS 自己监听 ring 开锁 / schedule bye」**重写为 daemon flag 的遥控器**——daemon 成为自开锁/挂断的单一真相源（SoT）。**须与 dooraccess-go v0.10.0 协同部署**：daemon 新 + HACS 旧（仍 `_on_ring`）过渡窗会双触发（外机二次 unlock 行为未定义），部署前确认 HACS 更新版就绪。
+**BREAKING**：`switch.dooraccess_auto_unlock` / `auto_hangup` 从「HACS 自己监听 ring 开锁 / schedule bye」**重写为 daemon flag 的遥控器**——daemon 成为自开锁/挂断的单一真相源（SoT）。**须与 dooraccess-rs（兼容 HTTP 契约）协同部署**：daemon 新 + HACS 旧（仍 `_on_ring`）过渡窗会双触发（外机二次 unlock 行为未定义），部署前确认 HACS 更新版就绪。
 
 ### Changed (BREAKING)
 
@@ -173,12 +173,11 @@ HACS 端两个 OpenSpec change 合并到同一个 release（第三个提案 `sim
   camera stream 也不允许 lock。修正为 3 个 HomeKit integration 的拓扑：
   (1) Accessory mode camera + `linked_doorbell_sensor: binary_sensor.dooraccess_ring`
   组成 Doorbell accessory；(2) Accessory mode lock；(3) optional Bridge 收 online /
-  switch / 其它 button。同时把 idle 外机不推 RTP 的限制（memory
-  `anjubao_outdoor_rtp_event_triggered.md`）写进"限制"段。
+  switch / 其它 button。同时把 idle 外机不推 RTP 的限制写进 README「限制」段。
 
 ## [0.3.0] - 2026-04-27
 
-`add-video-forward` change（与 dooraccess-go v0.3.0 同步发布）：暴露每外机一个
+`add-video-forward` change（与 dooraccess-rs 视频转发能力同步）：暴露每外机一个
 `camera.dooraccess_outdoor_<N>` entity，让外机视频流接入 HA + 一键接入 HomeKit
 Doorbell。
 
@@ -330,7 +329,7 @@ Codex review v7 复审揭示 1 项部署边界，**v0.3.0 暂不修，文档化�
 
 ## [0.2.0] - 2026-04-27
 
-`modernize-http-api` change（与 dooraccess-go v0.2.0 同步发布）：跟随 daemon 切换
+`modernize-http-api` change（与 dooraccess-rs REST/JSON API 同期）：跟随 daemon 切换
 到 REST/JSON HTTP 表面调整 HACS 端 api.py + view.py。
 
 ### Added
@@ -370,7 +369,7 @@ Codex review v7 复审揭示 1 项部署边界，**v0.3.0 暂不修，文档化�
 
 ## [0.1.6] - 2026-04-27
 
-`prune-dead-config` change（与 dooraccess-go v0.1.6 同步发布）：跟随 daemon 的
+`prune-dead-config` change（与 dooraccess-rs 配置精简同期）：跟随 daemon 的
 "删 dead config" 调整 HACS 探活逻辑，并加固 daemon 身份校验防 LLT 误发。
 
 ### Changed
@@ -393,7 +392,7 @@ Codex review v7 复审揭示 1 项部署边界，**v0.3.0 暂不修，文档化�
 
 ## [0.1.5] - 2026-04-27
 
-`decouple-automation` change（与 dooraccess-go v0.1.5 同步发布）：daemon 退化为 stateless protocol bridge，HACS 接管 ring→unlock 时序与 ring 缓存。
+`decouple-automation` change（与 dooraccess-rs 自动化解耦同期）：daemon 退化为 stateless protocol bridge，HACS 接管 ring→unlock 时序与 ring 缓存。
 
 ### Added
 
@@ -422,7 +421,7 @@ Codex review v7 复审揭示 1 项部署边界，**v0.3.0 暂不修，文档化�
 
 ## [0.1.0] - 2026-04-26
 
-首版。HA Custom Component 对接 dooraccess-go v0.1.0 daemon。
+首版。HA Custom Component 对接 dooraccess 守护进程 v0.1.0 时代 API。
 
 ### Added
 

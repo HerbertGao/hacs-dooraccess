@@ -1,4 +1,4 @@
-"""DoorAccess integration: HA front-end for the dooraccess-go daemon."""
+"""DoorAccess integration: Home Assistant front-end for dooraccess-rs."""
 from __future__ import annotations
 
 import asyncio
@@ -81,7 +81,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 f"dooraccess daemon at {host}:{port} returned HTTP {exc.status}; "
                 f"will retry"
             ) from exc
-        # 非 retryable 4xx：路径错 / 不是 dooraccess-go / 鉴权错 —— 重试无益，降级
+        # 非 retryable 4xx：路径错 / 非兼容 daemon / 鉴权错 —— 重试无益，降级
         _LOGGER.warning(
             "dooraccess: get_info on setup got non-retryable HTTP %d, degrading: %s",
             exc.status,
@@ -135,7 +135,7 @@ async def _handshake(
     api_path: str,
     access_token: str,
 ) -> None:
-    """POST event=doorlink to inject (api, token) into the daemon's state.yaml.
+    """PUT /hass — inject (api, token) for reverse push (dooraccess-rs: configure [hass] if unsupported).
 
     From now on the daemon pushes to http://<ha>:<port><api_path> using
     `Authorization: Bearer <access_token>`, which HA validates against its

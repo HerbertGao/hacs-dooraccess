@@ -113,7 +113,7 @@ class DooraccessUnlockLock(LockEntity):
             identifiers={(DOMAIN, self._entry_id)},
             name="DoorAccess",
             manufacturer="anjubao",
-            model="dooraccess-go replica",
+            model="dooraccess-rs",
         )
 
     async def async_added_to_hass(self) -> None:

@@ -59,7 +59,7 @@ class DooraccessConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         errors["base"] = "cannot_connect"
                     else:
                         info = await resp.json(content_type=None)
-                        # 校验 daemon 身份字段（防误连恶意本地 HTTP 服务窃取后续握手发出的 HA-LLT）
+                        # dooraccess-rs reports daemon "dooraccess-go" for wire compatibility
                         if info.get("daemon") != "dooraccess-go":
                             errors["base"] = "wrong_daemon"
             except Exception as exc:  # noqa: BLE001
