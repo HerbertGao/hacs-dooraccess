@@ -1,7 +1,7 @@
 {
   "domain": "dooraccess",
   "name": "DoorAccess (Anjubao)",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "documentation": "https://github.com/HerbertGao/hacs-dooraccess",
   "issue_tracker": "https://github.com/HerbertGao/hacs-dooraccess/issues",
   "codeowners": ["@HerbertGao"],
