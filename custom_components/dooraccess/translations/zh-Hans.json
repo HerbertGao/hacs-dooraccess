@@ -13,7 +13,7 @@
     },
     "error": {
       "cannot_connect": "无法访问守护进程 GET /info，请检查 IP、端口及 dooraccess-rs 是否在运行。",
-      "wrong_daemon": "GET /info 返回的 daemon 不是 \"dooraccess-go\"（dooraccess-rs 沿用的兼容标识）。请确认 IP 与端口。",
+      "wrong_daemon": "GET /info 返回的 daemon 不是 \"dooraccess-rs\"。请确认 IP 与端口指向 dooraccess-rs。",
       "no_user": "找不到可用于创建长期访问令牌的 HA 用户（owner）。"
     },
     "abort": {

@@ -2,8 +2,6 @@
 
 [HACS](https://hacs.xyz/) 自定义集成，作为 Home Assistant 前端，对接自建安居宝可视门禁守护进程 **[dooraccess-rs](https://github.com/HerbertGao/dooraccess-rs)**（Rust，运行于 OpenWrt 等网关设备）。
 
-不支持 [xswxm/doorlink](https://github.com/xswxm/doorlink) 的设备绑定模型；请与 dooraccess-rs 配套使用。
-
 ## 要求
 
 - Home Assistant **2024.1+**（见 `hacs.json`）
@@ -118,11 +116,11 @@ automation:
 
 ## 与 dooraccess-rs 的 API 兼容性
 
-本集成沿用原 dooraccess HTTP 契约；[dooraccess-rs](https://github.com/HerbertGao/dooraccess-rs) 在 `GET /info` 中返回 **`daemon`: `dooraccess-go`**（与历史 Go 版二进制兼容的标识，**配置流仍校验该字符串**）。
+本集成沿用原 dooraccess HTTP 契约。配置流要求 `GET /info` 返回 **`daemon`: `dooraccess-rs`**。旧 Go 守护进程曾返回 `dooraccess-go`，**已不再支持**。
 
 | 集成行为 | dooraccess-rs |
 |----------|----------------|
-| `GET /info` 探活 | 支持 |
+| `GET /info` 探活（`daemon` 须为 `dooraccess-rs`） | 支持 |
 | `POST /unlock`、`/auto_unlock`、`/auto_hangup`、`GET /automation` | 支持 |
 | `POST /video/start`、`/video/stop`、FLV 流 | 支持 |
 | `PUT /hass` 握手 | **当前未实现** → 请在 `config.ini` 配置 `[hass]` |
@@ -134,7 +132,7 @@ automation:
 
 - HA 日志过滤 `dooraccess`
 - 守护进程日志（示例：`logread -e dooraccess-rs`）
-- 确认 `GET http://<daemon>:8080/info` 返回 JSON 且 `brand` 为 `anjubao`
+- 确认 `GET http://<daemon>:8080/info` 返回 JSON，且 `daemon` 为 `dooraccess-rs`、`brand` 为 `anjubao`
 - 反向推送：确认 `[hass].api` / `token` 与 HA 集成一致，且防火墙仅允许 HA 访问 `8080`
 
 ## 许可
