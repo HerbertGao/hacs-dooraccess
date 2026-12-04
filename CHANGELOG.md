@@ -4,6 +4,34 @@ hacs-dooraccess 版本变更记录。
 
 格式：[Keep a Changelog](https://keepachangelog.com)。
 
+## [0.5.0] - 2026-12-04 — dooraccess-rs 公开仓库与探活身份
+
+自 [0.4.0] 以来已合并到 `main` 的用户可见变更（文档公开、品牌资源、探活收紧），manifest 版本此前仍为 0.4.0。
+
+### Changed (BREAKING)
+
+- **config_flow 探活**（PR #3）：`GET /info` 返回的 `daemon` 须为 **`dooraccess-rs`**。曾接受的 **`dooraccess-go` 不再通过**探活 / 新装配置流。已存在配置条目在**不**重新添加、**不**触发 reconfigure / 重跑探活前可继续运行；**dooraccess-rs v1.1.0+**（`GET /info` 上报 `daemon=dooraccess-rs`）应先升级本集成再新装或重配，否则会 `wrong_daemon`。
+
+### Changed
+
+- **公开文档与 `manifest.json` 元数据**（PR #2）：`documentation` / `issue_tracker` / `codeowners` 指向 **HerbertGao/hacs-dooraccess**；用户可见文案、CHANGELOG 示例与模块注释从 dooraccess-go 改为 dooraccess-rs；README 精简并增加与 dooraccess-rs 的 HTTP 能力对照（含 `PUT /hass` 等缺口说明）。
+- **README 开篇**（PR #3）：不再与 xswxm/doorlink 对比； companion daemon 固定表述为 dooraccess-rs。
+- **config_flow / strings / translations**：探活与配置步骤说明、`wrong_daemon` 等错误文案与 dooraccess-rs 身份一致（PR #2、#3）。
+
+### Added
+
+- **`custom_components/dooraccess/brand/`**（PR #1）：`icon.png` / `icon@2x.png`，供 Home Assistant **2026.3+** 本地集成品牌展示（logo 按 HA 约定回退到 icon）。
+- **`.github/ISSUE_TEMPLATE/bug_report.yml`**（PR #2）：GitHub Bug 报告模板。
+
+### Preserved
+
+- **`EVENT_DOORLINK` / `EVENT_MAP["doorlink"]`** 及既有 `dooraccess_*` HA event 名称未改（自动化与 blueprint 兼容）。
+
+### Migration（0.4.0 → 0.5.0）
+
+- HACS / Marketplace 升级到 **0.5.0** 后，**新装**或**重新探活**须对接 `daemon=dooraccess-rs` 的守护进程。
+- 仅升级集成、不重配：原 dooraccess-go 实例可暂维持；迁移到 dooraccess-rs 时同步升级本版本。
+
 ## [0.4.0] - 2026-06-05 — formalize-daemon-auto-unlock（Stage 2，switch 重写为遥控器）
 
 **BREAKING**：`switch.dooraccess_auto_unlock` / `auto_hangup` 从「HACS 自己监听 ring 开锁 / schedule bye」**重写为 daemon flag 的遥控器**——daemon 成为自开锁/挂断的单一真相源（SoT）。**须与 dooraccess-rs（兼容 HTTP 契约）协同部署**：daemon 新 + HACS 旧（仍 `_on_ring`）过渡窗会双触发（外机二次 unlock 行为未定义），部署前确认 HACS 更新版就绪。
