@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "DoorAccess (Anjubao)",
-        "description": "Connect to a running dooraccess-go daemon. The integration creates a Long-Lived Access Token for the HA owner and sends it to the daemon — no token typing required.",
+        "description": "Connect to a running dooraccess-rs companion daemon (Anjubao door access). The integration creates a Long-Lived Access Token for the HA owner and tries to send it to the daemon via PUT /hass. If the daemon does not implement that endpoint, configure [hass] in dooraccess-rs config.ini manually.",
         "data": {
           "host": "Daemon IP",
           "port": "Daemon HTTP port",
@@ -12,8 +12,8 @@
       }
     },
     "error": {
-      "cannot_connect": "Cannot reach daemon HTTP /config. Check IP/port and that dooraccess-go is running.",
-      "wrong_daemon": "Endpoint did not identify as 'dooraccess-go'. Verify IP/port points at a real dooraccess-go daemon (v0.1.6+).",
+      "cannot_connect": "Cannot reach daemon GET /info. Check IP/port and that dooraccess-rs is running.",
+      "wrong_daemon": "GET /info did not report daemon \"dooraccess-go\" (wire-compat id used by dooraccess-rs). Verify the host and port.",
       "no_user": "Cannot find an owner user to create a long-lived access token for."
     },
     "abort": {
@@ -31,12 +31,12 @@
       "unlock": {"name": "Door access"}
     },
     "binary_sensor": {
-      "ring": {"name": "Call status"},
-      "online": {"name": "Online status"}
+      "ring": {"name": "Ring"},
+      "online": {"name": "Online"}
     },
     "switch": {
-      "auto_unlock": {"name": "Auto unlock"},
-      "auto_hangup": {"name": "Auto hangup"}
+      "auto_unlock": {"name": "Auto unlock on ring"},
+      "auto_hangup": {"name": "Auto hang up after unlock"}
     },
     "camera": {
       "outdoor": {"name": "Outdoor camera ({idx})"}

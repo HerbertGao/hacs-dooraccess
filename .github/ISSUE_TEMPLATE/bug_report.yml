@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a problem with the DoorAccess HACS integration
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Companion daemon: [dooraccess-rs](https://github.com/HerbertGao/dooraccess-rs).
+        Do not paste tokens, real IP addresses, or building identifiers.
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+    validations:
+      required: true
+  - type: input
+    id: integration_version
+    attributes:
+      label: Integration version (manifest.json)
+    validations:
+      required: true
+  - type: input
+    id: daemon_version
+    attributes:
+      label: dooraccess-rs version (from GET /info)
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs (redact secrets)
+      render: shell

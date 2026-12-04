@@ -90,7 +90,7 @@ class DooraccessButton(ButtonEntity):
             identifiers={(DOMAIN, self._entry_id)},
             name="DoorAccess",
             manufacturer="anjubao",
-            model="dooraccess-go replica",
+            model="dooraccess-rs",
         )
 
     async def async_press(self) -> None:

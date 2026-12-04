@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "DoorAccess（安居宝）",
-        "description": "连接正在运行的 dooraccess-go 守护进程。集成会自动给当前所有者生成长期访问令牌（LLT）并发给守护端，反向推送时 HA 自己鉴权。",
+        "description": "连接正在运行的 dooraccess-rs 守护进程。集成为 owner 用户创建长期访问令牌，并尝试通过 PUT /hass 写入守护进程；若守护进程未实现该接口，请在 dooraccess-rs 的 config.ini 中手动配置 [hass]。",
         "data": {
           "host": "守护进程 IP",
           "port": "守护进程 HTTP 端口",
@@ -12,8 +12,8 @@
       }
     },
     "error": {
-      "cannot_connect": "无法访问守护进程 /config，请检查 IP / 端口以及 dooraccess-go 是否在运行。",
-      "wrong_daemon": "目标服务的 daemon 标识不是 'dooraccess-go'。请确认 IP/端口指向正确的 dooraccess-go 守护进程（v0.1.6+）。",
+      "cannot_connect": "无法访问守护进程 GET /info，请检查 IP、端口及 dooraccess-rs 是否在运行。",
+      "wrong_daemon": "GET /info 返回的 daemon 不是 \"dooraccess-go\"（dooraccess-rs 沿用的兼容标识）。请确认 IP 与端口。",
       "no_user": "找不到可用于创建长期访问令牌的 HA 用户（owner）。"
     },
     "abort": {

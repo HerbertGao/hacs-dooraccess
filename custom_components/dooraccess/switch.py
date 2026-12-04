@@ -6,7 +6,7 @@ rewritten from "HACS does the work" into **remote controls**:
 
   - switch.dooraccess_auto_unlock / auto_hangup `async_turn_on/off` → call
     daemon `POST /auto_unlock` / `POST /auto_hangup {"on": <bool>}`. The daemon
-    persists the flag to /etc/dooraccess-go/automation.state and executes
+    persists automation flags on the daemon and executes
     self-unlock / hangup itself. HACS no longer listens to ring or schedules bye
     (the `_on_ring` self-unlock path + ring listener are removed → no double
     trigger; execution lives only in the daemon).
@@ -95,7 +95,7 @@ class _BaseFlagSwitch(SwitchEntity):
             identifiers={(DOMAIN, self._entry_id)},
             name="DoorAccess",
             manufacturer="anjubao",
-            model="dooraccess-go replica",
+            model="dooraccess-rs",
         )
 
     async def async_added_to_hass(self) -> None:

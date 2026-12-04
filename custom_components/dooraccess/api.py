@@ -1,4 +1,4 @@
-"""HTTP client to the dooraccess-go daemon (HTTP 8080).
+"""HTTP client to the dooraccess-rs companion daemon (default HTTP 8080).
 
 v0.2.0 modernize-http-api: 改 REST/JSON 协议表面。
   - 业务: POST /unlock /elev/up /elev/down /bye /permit /ack
@@ -152,7 +152,7 @@ class DooraccessAPI:
         return await self._get_json("/info")
 
     async def handshake(self, api_path: str, access_token: str) -> dict:
-        """PUT /hass — inject (api, token) into daemon state.yaml.
+        """PUT /hass — inject (api, token) for HA reverse push (see dooraccess-rs docs if unimplemented).
 
         access_token is the HA Long-Lived Access Token; daemon will send it
         in Authorization: Bearer for every reverse push from now on.
@@ -185,8 +185,8 @@ class DooraccessAPI:
     async def auto_unlock(self, on: bool) -> dict:
         """POST /auto_unlock — toggle daemon ring-triggered self-unlock flag.
 
-        daemon is the single source of truth: it persists the flag to
-        /etc/dooraccess-go/automation.state and executes self-unlock itself.
+        daemon is the single source of truth: persists flags (dooraccess-rs automation state file)
+        and executes self-unlock itself.
         Returns {"result": 0, "auto_unlock": <bool>}.
         """
         return await self._post_json("/auto_unlock", {"on": on})

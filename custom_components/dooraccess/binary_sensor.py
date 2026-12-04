@@ -58,7 +58,7 @@ class _BaseSensor(BinarySensorEntity):
             identifiers={(DOMAIN, self._entry_id)},
             name="DoorAccess",
             manufacturer="anjubao",
-            model="dooraccess-go replica",
+            model="dooraccess-rs",
         )
 
     def _entry_data(self) -> dict:
